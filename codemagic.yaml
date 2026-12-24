@@ -1,0 +1,69 @@
+workflows:
+  panekit-v28-ios:
+    name: PaneKit V2.8 unsigned iOS
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: 26.2
+      node: 22
+      cocoapods: default
+      vars:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    scripts:
+      - name: Prepare native tools, verify and build
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          export PATH="$HOME/.cargo/bin:$PATH"
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/panekit-rustup.sh
+            sh /tmp/panekit-rustup.sh -y --profile minimal --default-toolchain stable
+          fi
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          for tool in xcodegen libimobiledevice; do
+            brew list "$tool" >/dev/null 2>&1 || brew install "$tool"
+          done
+          command -v pod >/dev/null || brew install cocoapods
+          if ! command -v go >/dev/null 2>&1 || ! go version | grep -Eq 'go1\.(25|26|27|28)'; then
+            brew install go@1.25
+            export PATH="$(brew --prefix go@1.25)/bin:$PATH"
+          fi
+          for icon in src-tauri/icons/ios/*.png; do
+            width="$(sips -g pixelWidth "$icon" | awk '/pixelWidth:/ {print $2}')"
+            height="$(sips -g pixelHeight "$icon" | awk '/pixelHeight:/ {print $2}')"
+            sips -s format png -z "$height" "$width" panekit-logo.jpg --out "$icon" >/dev/null
+          done
+          npm ci --no-audit --no-fund
+          node tests/panekit-settings.test.cjs
+          node tests/panekit-muse-touch.test.cjs
+          bash scripts/build-ios-ipa.sh
+      - name: Verify unsigned bundle and checksum
+        script: |
+          set -euo pipefail
+          mkdir -p delivery
+          cp src-tauri/target/ios/account-manager-ios-unsigned.ipa delivery/PaneKit-V2.8-Unsigned.ipa
+          python3 - <<'PY'
+          import zipfile, plistlib, struct
+          with zipfile.ZipFile('delivery/PaneKit-V2.8-Unsigned.ipa') as z:
+              assert z.testzip() is None
+              plists=[p for p in z.namelist() if p.startswith('Payload/') and p.endswith('.app/Info.plist') and p.count('/')==2]
+              assert len(plists)==1,plists
+              info=plistlib.loads(z.read(plists[0]))
+              root=plists[0].rsplit('/',1)[0]
+              assert info['CFBundleDisplayName']=='PaneKit'
+              assert info['CFBundleIdentifier']=='com.ldjx.accountmanager'
+              assert info['CFBundleShortVersionString']==open('panekit-version.txt').read().strip()
+              assert root+'/OPEN_SOURCE_LICENSE.txt' in z.namelist()
+              assert not any(p.startswith(root+'/_CodeSignature/') for p in z.namelist())
+              binary=z.read(root+'/'+info['CFBundleExecutable'])
+              magic,cpu=struct.unpack_from('<II',binary)
+              assert magic==0xfeedfacf and cpu==0x0100000c
+              print(info['CFBundleIdentifier'],info['CFBundleShortVersionString'], 'arm64 unsigned')
+          PY
+          cd delivery
+          shasum -a 256 PaneKit-V2.8-Unsigned.ipa > sha256.txt
+    artifacts:
+      - delivery/PaneKit-V2.8-Unsigned.ipa
+      - delivery/sha256.txt
