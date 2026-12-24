@@ -60,6 +60,7 @@ jobs:
               root=plists[0].rsplit('/',1)[0]
               assert info['CFBundleDisplayName']=='PaneKit'
               assert info['CFBundleIdentifier']=='com.ldjx.accountmanager'
+              assert info['CFBundleShortVersionString']==open('panekit-version.txt').read().strip()
               assert root+'/OPEN_SOURCE_LICENSE.txt' in z.namelist()
               assert not any(p.startswith(root+'/_CodeSignature/') for p in z.namelist())
               print(info['CFBundleIdentifier'],info['CFBundleShortVersionString'])

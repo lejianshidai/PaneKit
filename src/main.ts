@@ -1,4 +1,7 @@
 /// <reference types="vite/client" />
+import panekitVersionText from "../panekit-version.txt?raw";
+const PANEKIT_VERSION = panekitVersionText.trim();
+const PANEKIT_GITHUB_URL = "https://github.com/lejianshidai/PaneKit";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
@@ -10032,11 +10035,12 @@ function currentProvider(state: ManagerSnapshot): ProviderInfo {
 
 function renderUpdateModal(): string {
   const res = updateState.result;
-  const curVer = res ? res.currentVersion : "...";
+  const ios = snapshot?.platform === "ios";
+  const curVer = res ? res.currentVersion : ios ? PANEKIT_VERSION : "...";
   const hasUpdate = Boolean(res?.hasUpdate);
   const title = hasUpdate
     ? t("发现新版本 v{0}", escapeHtml(res!.latestVersion))
-    : t("检查更新");
+    : t(ios ? "版本更新" : "检查更新");
 
   const versionRow = res
     ? `
@@ -10051,7 +10055,7 @@ function renderUpdateModal(): string {
         ${res.size ? `<span class="update-size-label">${escapeHtml(formatBytes(res.size))}</span>` : ""}
       </div>
     `
-    : `<div class="modal-desc">${tHtml("正在连接 GitHub Releases 检查版本信息...")}</div>`;
+    : `${ios ? `<div class="update-version-row"><span class="update-version-pill">${tHtml("当前 v{0}", escapeHtml(curVer))}</span></div>` : ""}<div class="modal-desc">${tHtml(updateState.error ? "检查失败，请重试" : "正在连接 GitHub Releases 检查版本信息...")}</div>`;
 
   let bodyHtml = "";
   if (res?.forceUpdateRequired && res.minSupportedVersion) {
@@ -10093,13 +10097,19 @@ function renderUpdateModal(): string {
   } else if (res) {
     const noteText = res.releaseNotes.trim();
     if (hasUpdate) {
-      bodyHtml += `<div class="update-notes">${escapeHtml(noteText || t("包含稳定性改进与问题修复。"))}</div>`;
+      bodyHtml += `<div class="update-notes">${ios ? `<strong>${tHtml("新版更新内容")}</strong><br>` : ""}${escapeHtml(noteText || t("包含稳定性改进与问题修复。"))}</div>`;
       if (!res.downloadUrl) {
         bodyHtml += `<div class="modal-desc">${tHtml("当前发布尚未包含本平台自动安装包，请点击「发布页」手动下载。")}</div>`;
       }
     } else {
       bodyHtml += `<div class="modal-desc">${escapeHtml(noteText || t("当前已是最新版本。"))}</div>`;
     }
+  }
+
+  if (ios) {
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载"];
+    bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
+    bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
 
   const prog = updateState.progress;
@@ -10145,7 +10155,7 @@ function renderUpdateModal(): string {
           : updateState.outcomeStatus === "needs_permission"
             ? t("已授权，继续安装")
             : snapshot?.platform === "ios"
-              ? t("前往下载 IPA")
+              ? t("下载更新 IPA")
               : t("立即下载并更新")
       }</button>`
     : `<button id="update-recheck-btn" class="btn primary" type="button" ${disablePrimary ? "disabled" : ""}>${
@@ -16134,6 +16144,7 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
     section("系统设置",`
       ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
       ${row("system","应用设置","settings-btn")}
+      ${row("sync","版本更新","check-update-btn",updateState.result?.hasUpdate ? tHtml("新版 v{0}",escapeHtml(updateState.result.latestVersion)) : `v${PANEKIT_VERSION}`)}
       ${row("sync","加密同步","sync-btn")}
       ${row("globe","隔离站点","open-custom-provider-btn")}
       ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`),
@@ -22303,7 +22314,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   document.querySelector("#update-github-btn")?.addEventListener("click", () => {
-    void invoke("open_external_url", { url: PROJECT_GITHUB_URL }).catch(() => {});
+    void invoke("open_external_url", { url: snapshot?.platform === "ios" ? PANEKIT_GITHUB_URL : PROJECT_GITHUB_URL }).catch(() => {});
   });
 
   document.querySelector("#topbar-thanks-btn")?.addEventListener("click", () => {

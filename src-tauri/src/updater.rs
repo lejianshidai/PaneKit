@@ -164,6 +164,8 @@ struct LatestPlatformAsset {
 struct GithubRelease {
   tag_name: String,
   #[serde(default)]
+  draft: bool,
+  #[serde(default)]
   body: Option<String>,
   #[serde(default)]
   published_at: Option<String>,
@@ -554,7 +556,91 @@ fn manifest_to_update_result(
   })
 }
 
+// PaneKit for iOS follows its own releases, not the upstream desktop updater.
+const PANEKIT_RELEASES_PAGE: &str = "https://github.com/lejianshidai/PaneKit/releases";
+const PANEKIT_RELEASES_API: &str = "https://api.github.com/repos/lejianshidai/PaneKit/releases?per_page=30";
+
+fn panekit_version(raw: &str) -> Option<&str> {
+  let version = clean_version(raw);
+  let parts: Vec<_> = version.split('.').collect();
+  if (2..=3).contains(&parts.len()) && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u64>().is_ok()) {
+    Some(version)
+  } else {
+    None
+  }
+}
+
+fn panekit_ipa_asset<'a>(release: &'a GithubRelease) -> Option<&'a GithubAsset> {
+  if !(release.tag_name.starts_with('v') || release.tag_name.starts_with('V')) { return None; }
+  let version = panekit_version(&release.tag_name)?;
+  let name = format!("PaneKit-V{version}-Unsigned.ipa");
+  let expected = format!("{PANEKIT_RELEASES_PAGE}/download/{}/{}", release.tag_name, name);
+  // Only our own complete, published IPA asset is eligible; never use a desktop build.
+  release.assets.iter().find(|asset| asset.size > 0 &&
+    asset.name.eq_ignore_ascii_case(&name) && asset.browser_download_url == expected)
+}
+
+fn select_panekit_release(releases: &[GithubRelease]) -> Option<&GithubRelease> {
+  let mut newest: Option<&GithubRelease> = None;
+  for release in releases {
+    if release.draft || panekit_ipa_asset(release).is_none() {
+      continue;
+    }
+    if newest.map_or(true, |old| is_newer_version(&old.tag_name, &release.tag_name)) {
+      newest = Some(release);
+    }
+  }
+  newest
+}
+
+#[cfg(target_os = "ios")]
+async fn check_panekit_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
+  let current = include_str!("../../panekit-version.txt").trim().to_string();
+  let (status, body) = fetch_text_with_status(
+    app, PANEKIT_RELEASES_API, &format!("PaneKit/{current}"), Some("application/vnd.github+json")
+  ).await?;
+  if !(200..=299).contains(&status) {
+    return Err(format!("检查更新失败（GitHub API HTTP {status}）"));
+  }
+  let releases: Vec<GithubRelease> = serde_json::from_str(&body)
+    .map_err(|e| format!("解析更新信息失败: {e}"))?;
+  let release = select_panekit_release(&releases);
+  let version = release.and_then(|r| panekit_version(&r.tag_name)).unwrap_or(&current);
+  let has_update = is_newer_version(&current, version);
+  let newer = release.filter(|_| has_update);
+  let asset = newer.and_then(panekit_ipa_asset);
+  let result = UpdateCheckResult {
+    current_version: current.clone(),
+    latest_version: if has_update { version.to_string() } else { current.clone() },
+    has_update,
+    release_notes: newer.and_then(|r| r.body.clone()).unwrap_or_default(),
+    pub_date: newer.and_then(|r| r.published_at.clone()),
+    download_url: asset.map(|a| a.browser_download_url.clone()),
+    sha256: asset.and_then(|a| extract_sha256_digest(a.digest.as_deref())),
+    filename: asset.map(|a| a.name.clone()),
+    size: asset.map(|a| a.size),
+    release_page_url: PANEKIT_RELEASES_PAGE.to_string(),
+    min_supported_version: None,
+    min_version_enforce_at_ms: None,
+    min_version_notice: None,
+    force_update_required: false,
+    grace_update_required: false,
+    hot_update_available: false,
+    hot_update_version: None,
+    hot_update_notes: None,
+    hot_update_changed_files: 0,
+    hot_update_total_files: 0,
+    hot_update_changed_bytes: 0,
+    active_hot_version: None,
+  };
+  Ok(result)
+}
+
 pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {
+  #[cfg(target_os = "ios")]
+  { return check_panekit_updates(app).await; }
+  #[cfg(not(target_os = "ios"))]
+  {
   let current_version = app.package_info().version.to_string();
   let platform_key = crate::platform::current_platform_name();
   let user_agent = format!("multi-agent-account-manager/{current_version}");
@@ -664,6 +750,7 @@ pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, Str
     active_hot_version: None,
   };
   Ok(enrich_update_result(app, &user_agent, res).await)
+  }
 }
 
 #[cfg(desktop)]
@@ -1110,6 +1197,12 @@ pub async fn download_and_install_update(
   #[cfg(target_os = "ios")]
   {
     let _ = (filename, user_agent);
+    let version = panekit_version(&req.version).ok_or_else(|| "无效的 PaneKit 版本".to_string())?;
+    let expected = format!("{PANEKIT_RELEASES_PAGE}/download/v{version}/PaneKit-V{version}-Unsigned.ipa");
+    let expected_upper = format!("{PANEKIT_RELEASES_PAGE}/download/V{version}/PaneKit-V{version}-Unsigned.ipa");
+    if validated_url.as_str() != expected && validated_url.as_str() != expected_upper {
+      return Err("仅允许下载 PaneKit 官方发布的 IPA".to_string());
+    }
     crate::platform::mobile::open_external_url(app, validated_url.as_str()).await?;
     Ok(InstallUpdateOutcome {
       status: "installer_launched".to_string(),
@@ -1801,5 +1894,31 @@ mod tests {
     let flat: serde_json::Value = serde_json::from_str(raw).expect("flat json");
     let parsed_flat = parse_remote_thanks_config(flat).expect("parse flat thanks");
     assert_eq!(parsed_flat.wechat.len(), 1);
+  }
+}
+
+#[cfg(test)]
+mod panekit_release_tests {
+  use super::*;
+  fn release(tag: &str, draft: bool, asset: bool) -> GithubRelease {
+    let ver = clean_version(tag);
+    let name = format!("PaneKit-V{ver}-Unsigned.ipa");
+    serde_json::from_value(serde_json::json!({
+      "tag_name": tag, "draft": draft, "prerelease": true,
+      "assets": if asset { vec![serde_json::json!({
+        "name": name, "size": 100,
+        "browser_download_url": format!("{PANEKIT_RELEASES_PAGE}/download/{tag}/{name}")
+      })] } else { vec![] }
+    })).unwrap()
+  }
+  #[test]
+  fn finds_latest_valid_published_ipa_and_skips_drafts() {
+    let releases = vec![release("v2.7", false, true), release("v2.10", false, true),
+      release("v3.0", true, true), release("v2.11", false, false),
+      release("vfoo", false, true)];
+    assert_eq!(select_panekit_release(&releases).unwrap().tag_name, "v2.10");
+    assert!(is_newer_version("2.8.0", "v2.10"));
+    assert!(!is_newer_version("2.8.0", "v2.8"));
+    assert!(!is_newer_version("2.8.0", "v2.7"));
   }
 }

@@ -65,3 +65,12 @@ PaneKit 的账号隔离不代表匿名或能绕过第三方平台限制；账号
 ## 许可证与致谢
 
 基于 [Multi-Agent Account Manager（叠号）](https://github.com/ldjx7/multi-agent-account-manager) 的 Apache-2.0 许可源代码进行独立的 iOS 体验和品牌改造，保留上游作者与许可信息。第三方服务名称、商标属于各自权利人；PaneKit 并非这些服务的官方客户端。
+
+
+### iOS 版本更新 / iOS updates
+
+设置 → 版本更新可查看本版更新日志、检查 PaneKit GitHub Releases 并下载新版 IPA。自签用户需用相同签名及应用标识覆盖安装，更新前备份账号；不支持静默安装未签名包。
+
+Settings → Version updates displays bundled changelog entries and checks PaneKit Releases. Download the IPA and reinstall over your current app using the same signing identity and bundle ID. Back up accounts first. Unsigned IPAs cannot be silently installed.
+
+For future releases: update `panekit-version.txt` and the bundled changelog; publish a `vX.Y[.Z]` tag with a non-empty asset named `PaneKit-VX.Y[.Z]-Unsigned.ipa` and bilingual release notes. Drafts and releases without the matching IPA are ignored.
