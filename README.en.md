@@ -66,6 +66,14 @@ See the [upstream project](https://github.com/ldjx7/multi-agent-account-manager)
 
 Account isolation does not provide anonymity or bypass third-party service restrictions. Accounts, authentication, and quotas are still governed by the relevant providers. Do not use the app to circumvent service rules. Never commit passwords, cookies, API keys, or backup passwords to the repository.
 
-## License and credits
+## Original author and credits
 
-Based on the Apache-2.0-licensed [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager), with an independent iOS experience and branding. Upstream authorship and license information are preserved. Third-party names and trademarks belong to their owners. PaneKit is not an official client of those services.
+PaneKit **is a modified edition of [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager), an open-source GitHub project by [ldjx7](https://github.com/ldjx7)**. PaneKit independently improves the iOS mobile interface, window interactions, and account management experience.
+
+Many thanks to the original author and all upstream contributors for their excellent open-source foundation. PaneKit retains the upstream Apache-2.0 license, copyright notices, and authorship attribution.
+
+- Original author: [github.com/ldjx7](https://github.com/ldjx7)
+- Upstream repository: [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager)
+- License: [Apache License 2.0](LICENSE)
+
+Third-party names and trademarks belong to their respective owners. PaneKit is not an official client of those services.
