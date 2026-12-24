@@ -60,9 +60,20 @@ final class DiehaoTabBar: UITabBar, UITabBarDelegate {
 
 // Only installed on the manager-owned web view. No remote account site has access.
 @MainActor
-final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDelegate {
+final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDelegate, UIGestureRecognizerDelegate {
   static var parked: AccountWebViewController?
   static weak var windowHost: AccountWebViewController?
+  private static weak var current: NativeManagerChrome?
+  private weak var openingHost: UIView?
+  private var openingDistance: CGFloat = 0
+  private var openingRelease: Bool?
+  private var openingToken = UUID()
+  private var settlingDrawer = false
+  private var closingAwaitingBridge = false
+  private var managerDrawerEligible = false
+  private weak var managerEdge: UIScreenEdgePanGestureRecognizer?
+  private weak var closePan: UIPanGestureRecognizer?
+  private weak var chipRail: UIScrollView?
   private weak var webView: WKWebView?
   private let systemTabs = DiehaoTabBar()
   private var chrome: [UIView] = []
@@ -80,6 +91,130 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
   init(webView: WKWebView) {
     self.webView = webView
     super.init()
+    Self.current = self
+    let edge = UIScreenEdgePanGestureRecognizer(target:self,action:#selector(handleManagerEdge(_:)))
+    edge.edges = .right
+    edge.delegate = self
+    webView.addGestureRecognizer(edge)
+    managerEdge = edge
+  }
+
+  // Native frame updates stay on the main thread; JS only opens/closes the
+  // manager drawer once. If the bridge arrives mid-gesture, use the last
+  // distance immediately rather than starting a separate entrance animation.
+  private func travel(_ host:UIView) -> CGFloat { max(1, host.bounds.width * 0.78) }
+  private func beginOpening(_ host:UIView, window:AccountWebViewController?) -> Bool {
+    guard openingHost == nil, !settlingDrawer, !closingAwaitingBridge, drawerView == nil else { return false }
+    openingHost = host
+    openingDistance = 0
+    openingRelease = nil
+    openingToken = UUID()
+    Self.windowHost = window
+    if window != nil { AccountSessionCoordinator.shared.showAccountSwitcher() }
+    else { webView?.evaluateJavaScript("window.__maamOpenManagerDrawer?.()",completionHandler:nil) }
+    let token = openingToken
+    DispatchQueue.main.asyncAfter(deadline:.now()+1.2) { [weak self] in
+      guard let self=self, self.openingToken == token, self.openingHost != nil, self.drawerView == nil else { return }
+      self.resetOpening()
+      Self.windowHost = nil
+      self.webView?.evaluateJavaScript("window.__maamCloseIosWindowSwitcher?.()",completionHandler:nil)
+    }
+    return true
+  }
+  static func beginWindowDrawer(_ window:AccountWebViewController) -> Bool {
+    current?.beginOpening(window.view,window:window) ?? false
+  }
+  static func updateWindowDrawer(_ window:AccountWebViewController, distance:CGFloat) {
+    guard let chrome=current,chrome.openingHost === window.view else { return }
+    chrome.updateOpening(distance)
+  }
+  static func endWindowDrawer(_ window:AccountWebViewController, distance:CGFloat, velocity:CGFloat, cancelled:Bool) {
+    guard let chrome=current,chrome.openingHost === window.view else { return }
+    chrome.endOpening(distance,velocity:velocity,cancelled:cancelled)
+  }
+  private func updateOpening(_ distance:CGFloat) {
+    guard let host=openingHost,openingRelease == nil else { return }
+    openingDistance=min(travel(host),max(0,distance))
+    if let drawer=drawerView,drawer.superview === host {
+      drawer.transform=CGAffineTransform(translationX:travel(host)-openingDistance,y:0)
+    }
+  }
+  private func endOpening(_ distance:CGFloat, velocity:CGFloat, cancelled:Bool) {
+    guard let host=openingHost else { return }
+    updateOpening(distance)
+    let keep = !cancelled && (openingDistance >= travel(host)*0.42 || (openingDistance >= 20 && velocity > 500))
+    openingRelease=keep
+    if let drawer=drawerView, drawer.superview === host { finishOpening(keep) }
+  }
+  private func resetOpening() {
+    openingHost=nil;openingDistance=0;openingRelease=nil;openingToken=UUID()
+  }
+  private func finishOpening(_ keep:Bool) {
+    resetOpening()
+    settleDrawer(open:keep)
+  }
+  private func settleDrawer(open:Bool) {
+    guard let drawer=drawerView,let host=drawer.superview,!settlingDrawer else { return }
+    settlingDrawer=true
+    drawer.isUserInteractionEnabled=false
+    let destination=open ? CGAffineTransform.identity : CGAffineTransform(translationX:travel(host),y:0)
+    let finish: (Bool)->Void = { [weak self,weak drawer] _ in
+      guard let self=self,let drawer=drawer,self.drawerView === drawer else { return }
+      self.settlingDrawer=false
+      if open { drawer.isUserInteractionEnabled=true }
+      else {
+        self.closingAwaitingBridge=true
+        drawer.removeFromSuperview()
+        self.drawerView=nil
+        Self.windowHost=nil
+        self.webView?.evaluateJavaScript("window.__maamCloseIosWindowSwitcher?.()",completionHandler:nil)
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in self?.closingAwaitingBridge=false }
+      }
+    }
+    if UIAccessibility.isReduceMotionEnabled {
+      drawer.transform=destination;finish(true)
+    }else{
+      UIView.animate(withDuration:0.22,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{drawer.transform=destination},completion:finish)
+    }
+  }
+
+  @objc private func handleManagerEdge(_ gesture:UIScreenEdgePanGestureRecognizer) {
+    guard let host=webView?.superview else { return }
+    let distance = -gesture.translation(in:host).x
+    switch gesture.state {
+    case .began: if beginOpening(host,window:nil) { updateOpening(distance) }
+    case .changed: if openingHost === host { updateOpening(distance) }
+    case .ended,.cancelled,.failed:
+      if openingHost === host { endOpening(distance,velocity:-gesture.velocity(in:host).x,cancelled:gesture.state != .ended) }
+    default: break
+    }
+  }
+
+  @objc private func handleDrawerPan(_ gesture:UIPanGestureRecognizer) {
+    guard let drawer=drawerView,let host=drawer.superview, !settlingDrawer,openingHost == nil else { return }
+    let offset=max(0,min(travel(host),gesture.translation(in:host).x))
+    switch gesture.state {
+    case .began,.changed: drawer.transform=CGAffineTransform(translationX:offset,y:0)
+    case .ended,.cancelled,.failed:
+      let close=gesture.state == .ended && (offset>=travel(host)*0.42 || (offset>=20 && gesture.velocity(in:host).x>500))
+      settleDrawer(open:!close)
+    default:break
+    }
+  }
+  func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool {
+    guard let pan=gestureRecognizer as? UIPanGestureRecognizer,let host=pan.view?.superview else { return false }
+    let velocity=pan.velocity(in:host)
+    if gestureRecognizer === managerEdge {
+      return managerDrawerEligible && drawerView == nil && openingHost == nil && !settlingDrawer && !closingAwaitingBridge && velocity.x<0 && -velocity.x>abs(velocity.y)*1.2
+    }
+    return gestureRecognizer === closePan && !settlingDrawer && openingHost == nil && velocity.x>0 && velocity.x>abs(velocity.y)*1.2
+  }
+  func gestureRecognizer(_ gestureRecognizer:UIGestureRecognizer,shouldReceive touch:UITouch)->Bool {
+    guard gestureRecognizer === closePan else { return true }
+    if let rail=chipRail,let v=touch.view,v === rail || v.isDescendant(of:rail) { return false }
+    var node=touch.view
+    while let v=node { if v is UITextField || v is UISearchBar { return false };node=v.superview }
+    return true
   }
 
   // Resolve by stable identity after dismissal. A snapshot update can reorder
@@ -115,6 +250,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
 
   private func activate(_ id: Int) {
     guard id >= 0 else { return }
+    if id == closeID, drawerView != nil { closeDrawer(); return }
     if let vc = Self.windowHost, drawerView?.superview === vc.view {
       Self.windowHost = nil
       if id != closeID {
@@ -178,6 +314,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     let theme = data["theme"] as? String ?? "light"
     AccountSessionAppearance.setDark(theme == "dark")
     let d = data["drawer"] as? [String: Any]
+    managerDrawerEligible = data["drawerGestureEnabled"] as? Bool ?? false
     let tabs = data["tabs"] as? [[String: Any]] ?? []
     let headers = data["headers"] as? [[String: Any]] ?? []
     chrome.forEach { $0.removeFromSuperview() }
@@ -230,8 +367,9 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       chrome.append(b)
     }
     if let data = d {
+      if closingAwaitingBridge { return }
       let key = try? JSONSerialization.data(withJSONObject: data, options: [.sortedKeys])
-      if drawerView == nil || key != lastDrawerKey || theme != lastTheme {
+      if drawerView == nil || (!settlingDrawer && openingHost == nil && closePan?.state != .changed && (key != lastDrawerKey || theme != lastTheme)) {
         showDrawer(data, on: Self.windowHost?.view ?? host, webView: wv, theme: theme)
         lastDrawerKey = key
       } else if let drawerView = drawerView {
@@ -240,6 +378,8 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     } else {
       drawerView?.removeFromSuperview()
       drawerView = nil
+      settlingDrawer=false
+      closingAwaitingBridge=false
       drawerRows.removeAll()
       lastDrawerKey = nil
       searchQuery = ""
@@ -264,9 +404,13 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     material.layer.cornerRadius = 28
     material.layer.cornerCurve = .continuous
     material.frame = wrapper.bounds
-    if !UIAccessibility.isReduceMotionEnabled {
-      wrapper.transform = CGAffineTransform(translationX:host.bounds.width * 0.78,y:0)
-      UIView.animate(withDuration:0.24) { wrapper.transform = .identity }
+    let isInteractive = openingHost === host
+    if isInteractive {
+      wrapper.transform=CGAffineTransform(translationX:travel(host)-openingDistance,y:0)
+      wrapper.isUserInteractionEnabled=false
+    } else if !UIAccessibility.isReduceMotionEnabled {
+      wrapper.transform=CGAffineTransform(translationX:travel(host),y:0)
+      UIView.animate(withDuration:0.24,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{wrapper.transform = .identity})
     }
     material.autoresizingMask = [.flexibleWidth,.flexibleHeight]
     material.isUserInteractionEnabled = false
@@ -319,6 +463,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     let categories = data["categories"] as? [[String:String]] ?? []
     if !categories.contains(where: { $0["key"] == platformKey }) { platformKey = "" }
     let rail = UIScrollView()
+    chipRail=rail
     if categories.count > 1 {
       rail.showsHorizontalScrollIndicator = false
       rail.delaysContentTouches = false
@@ -364,6 +509,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     accountScroll = scroll
     scroll.showsVerticalScrollIndicator = false
     scroll.keyboardDismissMode = .interactive
+    scroll.isDirectionalLockEnabled = true
     let list = UIStackView()
     list.axis = .vertical
     list.spacing = 0
@@ -460,18 +606,25 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       body.topAnchor.constraint(equalTo:panel.topAnchor),
       body.bottomAnchor.constraint(equalTo:panel.bottomAnchor)
     ])
-    let swipe = UISwipeGestureRecognizer(target:self,action:#selector(closeDrawer))
-    swipe.direction = .right
-    if categories.count > 1 { swipe.require(toFail: rail.panGestureRecognizer) }
-    wrapper.addGestureRecognizer(swipe)
+    let pan=UIPanGestureRecognizer(target:self,action:#selector(handleDrawerPan(_:)))
+    pan.delegate=self
+    pan.maximumNumberOfTouches=1
+    wrapper.addGestureRecognizer(pan)
+    closePan=pan
+    scroll.panGestureRecognizer.require(toFail:pan)
     wrapper.layoutIfNeeded()
     if let chosen = categoryButtons.first(where: { $0.0 == platformKey })?.1 {
       rail.scrollRectToVisible(chosen.convert(chosen.bounds, to: rail), animated:false)
     }
     searchBarFilter(searchQuery)
+    if isInteractive,let keep=openingRelease { finishOpening(keep) }
   }
 
-  @objc private func closeDrawer() { activate(closeID) }
+  @objc private func closeDrawer() {
+    guard drawerView != nil else { return }
+    resetOpening()
+    settleDrawer(open:false)
+  }
 
   private func searchBarFilter(_ query:String) {
     searchQuery=query

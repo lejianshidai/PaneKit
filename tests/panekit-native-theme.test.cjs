@@ -26,3 +26,15 @@ assert.match(vc,/func traitCollectionDidChange[\s\S]*?updateFloatingBallAppearan
 assert.match(manager,/let customAvatar: UIImage\? =/);
 assert.match(manager,/let mark = customAvatar \?\? paneMarks/);
 console.log('PASS: visible full-size floating control and native sidebar custom avatar bridge wiring.');
+
+assert.match(vc,/func handleAccountSwitcherSwipe\([\s\S]*?case \.began:[\s\S]*?beginWindowDrawer\(self\)[\s\S]*?case \.changed:[\s\S]*?updateWindowDrawer\(self,distance:distance\)[\s\S]*?case \.ended,\.cancelled,\.failed:/);
+assert.match(manager,/func updateOpening\(_ distance:CGFloat\)[\s\S]*?drawer\.transform=CGAffineTransform\(translationX:travel\(host\)-openingDistance,y:0\)/);
+assert.match(manager,/let keep = !cancelled && \(openingDistance >= travel\(host\)\*0\.42/);
+assert.match(manager,/handleDrawerPan\(_ gesture:UIPanGestureRecognizer\)[\s\S]*?case \.began,\.changed: drawer\.transform/);
+assert.match(manager,/scroll\.panGestureRecognizer\.require\(toFail:pan\)/);
+assert.match(manager,/shouldReceive touch:UITouch[\s\S]*?isDescendant\(of:rail\)/);
+assert.match(manager,/openingRelease=keep/);
+assert.match(manager,/if isInteractive,let keep=openingRelease \{ finishOpening\(keep\) \}/);
+assert.match(manager,/closingAwaitingBridge=true/);
+assert.match(manager,/guard let self=self,let drawer=drawer,self.drawerView === drawer/);
+console.log('PASS: interactive native opening/closing, cancel threshold, delayed bridge, close race guard and scroll arbitration wiring (real iOS gesture testing required).');

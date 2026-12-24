@@ -2304,8 +2304,17 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   }
 
   @objc private func handleAccountSwitcherSwipe(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-    guard recognizer.state == .ended, recognizer.translation(in:view).x < -44, !floatingBall.isHidden else { return }
-    openSwitcher()
+    let distance = -recognizer.translation(in:view).x
+    switch recognizer.state {
+    case .began:
+      guard !floatingBall.isHidden,popupContainer.isHidden,presentedViewController == nil,!isBeingDismissed else { return }
+      if NativeManagerChrome.beginWindowDrawer(self) { NativeManagerChrome.updateWindowDrawer(self,distance:distance) }
+    case .changed:
+      NativeManagerChrome.updateWindowDrawer(self,distance:distance)
+    case .ended,.cancelled,.failed:
+      NativeManagerChrome.endWindowDrawer(self,distance:distance,velocity:-recognizer.velocity(in:view).x,cancelled:recognizer.state != .ended)
+    default: break
+    }
   }
 
   private func openSwitcher() {

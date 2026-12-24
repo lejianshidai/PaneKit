@@ -60,6 +60,7 @@ import "./ios-native.css";
 import "./ios-liquid-glass.css";
 import "./ios-minimal.css";
 import { chooseInitialLanguage, languageNativeName } from "./panekit-language-picker";
+import { attachDrawerEdge, attachDrawerClose } from "./panekit-drawer-gesture";
 import {
   attachLiquidLens,
   animateModalMorphClose,
@@ -19973,7 +19974,7 @@ function syncIosNativeChrome(): void {
   const filter=segments?Array.from(segments.querySelectorAll<HTMLElement>("[data-ios-account-filter]")).map(el=>({...button(el,num++),selected:el.getAttribute("aria-selected")==="true"})):[];
   const key=iosWindowAccount??snapshot.activeAccount;
   const resume=key&&parkedRoute&&parkedRoute===iosSessionRoute(snapshot)?{provider:key.providerId,uuid:key.uuid}:null;
-  handler.postMessage({switching:iosWindowSwitching,resume,filter,filterFrame:segments?rect(segments):null,theme:document.documentElement.dataset.theme||"light",dock:tabs.length&&dock?rect(dock):null,tabs,headers,drawer:drawer?{title:drawer.querySelector(".ios-drawer-heading span")?.textContent||"",search:!!drawer.querySelector("#ios-window-search"),rows,categories,footer,close:closeAction}:null});
+  handler.postMessage({switching:iosWindowSwitching,drawerGestureEnabled:!locked&&!keyboard&&!iosDrawerOpen&&!iosWindowSwitching,resume,filter,filterFrame:segments?rect(segments):null,theme:document.documentElement.dataset.theme||"light",dock:tabs.length&&dock?rect(dock):null,tabs,headers,drawer:drawer?{title:drawer.querySelector(".ios-drawer-heading span")?.textContent||"",search:!!drawer.querySelector("#ios-window-search"),rows,categories,footer,close:closeAction}:null});
 }
 (window as unknown as {__maamSelectProfile?:(provider:string,uuid:string)=>boolean}).__maamSelectProfile=(provider,uuid)=>{
   if(snapshot?.platform!=="ios"||!iosDrawerOpen)return false;
@@ -19988,8 +19989,9 @@ function syncIosNativeChrome(): void {
 window.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
 window.visualViewport?.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
 let firstLaunchLanguagePending=false;
+let iosDrawerPreviewActive=false;
 function render(): void {
-  if(pkSorting||firstLaunchLanguagePending)return;
+  if(pkSorting||firstLaunchLanguagePending||iosDrawerPreviewActive)return;
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
   if (imeComposing) {
@@ -21383,25 +21385,35 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#ios-drawer-search")?.addEventListener("click",()=>{switchMobileTab("messages");document.querySelector<HTMLElement>("#mobile-messages-search")?.focus();});
   document.querySelector("#ios-filter-toggle")?.addEventListener("click",()=>{iosFilterOpen=!iosFilterOpen;if(!iosFilterOpen)iosListEditing=false;rerenderPreservingScroll();});
   const edge=document.querySelector<HTMLElement>(".ios-edge-swipe");
-  if(edge){
-    let startX=0,startY=0; let tracking=false;
-    edge.addEventListener("pointerdown", e=>{startX=e.clientX;startY=e.clientY;tracking=true;edge.setPointerCapture(e.pointerId);});
-    edge.addEventListener("pointercancel",()=>{tracking=false;});
-    edge.addEventListener("pointerup", e=>{if(!tracking)return;tracking=false;const dx=e.clientX-startX,dy=e.clientY-startY;if(dx < -55 && -dx>Math.abs(dy)*1.5)openDrawer();});
-  }
   const drawer=document.querySelector<HTMLElement>("#ios-drawer-panel");
-  if(drawer){
-    let startX=0,startY=0,tracking=false,swipe=false;
-    drawer.addEventListener("pointerdown",e=>{startX=e.clientX;startY=e.clientY;tracking=true;swipe=false;});
-    drawer.addEventListener("pointermove",e=>{
-      if(!tracking)return;const dx=e.clientX-startX,dy=e.clientY-startY;
-      if(dx>12&&dx>Math.abs(dy)*1.5){swipe=true;drawer.setPointerCapture(e.pointerId);}
-      if(swipe){drawer.style.transform=`translateX(${Math.max(0,dx)}px)`;}
+  const nativeDrawer=Boolean((window as unknown as {webkit?:{messageHandlers?:{maamNativeChrome?:NativeChromeBridge}}}).webkit?.messageHandlers?.maamNativeChrome);
+  if(!nativeDrawer&&edge){
+    attachDrawerEdge(edge,{
+      canOpen:()=>!iosDrawerOpen&&modal.kind==="none"&&!iosChooserOpen&&!mobileQuickMenuOpen&&!iosWindowSwitching&&!state.conflicts.length,
+      preview:()=>{
+        const host=edge.closest(".wx-mobile");
+        if(!host||!snapshot)return null;
+        iosDrawerPreviewActive=true;
+        iosDrawerOpen=true;
+        const markup=renderIosDrawer(snapshot);
+        iosDrawerOpen=false;
+        host.insertAdjacentHTML("beforeend",markup);
+        return host.querySelector<HTMLElement>("#ios-drawer-overlay");
+      },
+      settle:open=>{
+        document.querySelector("#ios-drawer-overlay")?.remove();
+        iosDrawerPreviewActive=false;
+        iosDrawerOpen=open;
+        if(open){iosChooserOpen=false;iosDrawerAdvanced=false;}
+        render();
+      }
     });
-    drawer.addEventListener("pointercancel",()=>{tracking=false;drawer.style.transform="";});
-    drawer.addEventListener("pointerup",e=>{if(!tracking)return;tracking=false;if(swipe&&e.clientX-startX>65){closeDrawer();}else drawer.style.transform="";});
-    drawer.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer();});
   }
+  if(!nativeDrawer&&drawer)attachDrawerClose(drawer,{
+    canClose:()=>modal.kind==="none"&&iosDrawerOpen,
+    settle:closed=>{if(closed)closeDrawer();}
+  });
+  drawer?.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer();});
   document.querySelector("#ios-chooser-overlay")?.addEventListener("keydown",e=>{if((e as KeyboardEvent).key==="Escape")closeChooser();});
   const mobileSwipeBody = document.querySelector<HTMLElement>(".mobile-im-body");
   if (mobileSwipeBody && state.platform !== "ios") {
@@ -35013,6 +35025,15 @@ function bindImChannelEvents(): void {
   if(snapshot?.platform!=="ios")return;
   mobileTab="window"; iosPrimaryTab="window"; mobileGroupListOpen=true;
   iosChooserOpen=false; iosDrawerOpen=true; iosDrawerAdvanced=false; render();
+};
+
+(window as unknown as { __maamOpenManagerDrawer?: () => void }).__maamOpenManagerDrawer = () => {
+  if(snapshot?.platform!=="ios"||modal.kind!=="none"||iosChooserOpen||mobileQuickMenuOpen||iosWindowSwitching||snapshot.conflicts.length)return;
+  iosDrawerOpen=true;iosDrawerAdvanced=false;render();
+};
+(window as unknown as { __maamCloseIosWindowSwitcher?: () => void }).__maamCloseIosWindowSwitcher = () => {
+  if(snapshot?.platform!=="ios")return;
+  iosDrawerOpen=false;iosDrawerAdvanced=false;render();
 };
 
 void bootstrap();

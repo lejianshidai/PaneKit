@@ -996,3 +996,8 @@
 .pk-language-continue{width:100%;min-height:52px;background:var(--ios-blue);border:0;border-radius:14px;color:#fff;font:inherit;font-size:17px;font-weight:650;margin-top:3px;}
 :root[data-theme="dark"] .pk-language-continue{color:#08121e;}
 .pk-language-card p{font-size:13px;color:var(--ios-secondary);line-height:1.45;margin:0;}
+
+/* UIKit recognizes the real screen edge directly; the manager's WebView
+   fallback retains vertical scrolling while dragging its right drawer. */
+:root[data-platform="ios"].native-chrome-live .ios-edge-swipe {pointer-events:none}
+:root[data-platform="ios"] .ios-drawer-panel {touch-action:pan-y;will-change:transform;}
