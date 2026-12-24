@@ -1,0 +1,4 @@
+"NSPhotoLibraryAddUsageDescription" = "画像やメディアを写真ライブラリに保存するために使用します。";
+"NSPhotoLibraryUsageDescription" = "画像を保存または選択するために写真ライブラリにアクセスします。";
+"NSMicrophoneUsageDescription" = "AI アシスタントのリアルタイム音声会話に使用します。";
+"NSCameraUsageDescription" = "ビデオ通話や QR コードの読み取りに使用します。";

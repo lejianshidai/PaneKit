@@ -608,13 +608,13 @@ final class PaneWindowLoadingCover: UIView {
     overrideUserInterfaceStyle = AccountSessionAppearance.style
     backgroundColor = .secondarySystemBackground
     accessibilityViewIsModal = true
-    caption.text = AccountSessionLanguage.text("正在打开窗口", "Opening window")
+    caption.text = AccountSessionLanguage.text("正在打开窗口", "Opening window", "ウィンドウを開いています", "창을 여는 중")
     caption.textColor = .secondaryLabel
     caption.font = .preferredFont(forTextStyle: .subheadline)
     caption.adjustsFontForContentSizeCategory = true
     caption.textAlignment = .center
     caption.numberOfLines = 0
-    retry.setTitle(AccountSessionLanguage.text("重试", "Retry"), for: .normal)
+    retry.setTitle(AccountSessionLanguage.text("重试", "Retry", "再試行", "다시 시도"), for: .normal)
     retry.isHidden = true
     retry.addAction(UIAction { [weak self] _ in self?.retryAction?() }, for: .touchUpInside)
     let stack = UIStackView(arrangedSubviews: [indicator, caption, retry])
@@ -646,7 +646,7 @@ final class PaneWindowLoadingCover: UIView {
   func showRetry(_ action: @escaping () -> Void) {
     indicator.stopMotion()
     caption.alpha = 1
-    caption.text = AccountSessionLanguage.text("窗口暂未加载，轻点重试", "The window is taking longer. Tap to retry.")
+    caption.text = AccountSessionLanguage.text("窗口暂未加载，轻点重试", "The window is taking longer. Tap to retry.", "読み込みに時間がかかっています。タップして再試行。", "로드에 시간이 걸립니다. 탭하여 다시 시도하세요.")
     retryAction = action
     retry.isHidden = false
   }
@@ -828,6 +828,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   private static let maxJsDownloadBytes: Int64 = 256 * 1024 * 1024
 
+  private static var localizedMuseRemoteTouchScript: String {
+    "window.__pkAppLanguage = '\(AccountSessionLanguage.language)';\n" + museRemoteTouchScript
+  }
+
   // Scoped input adapter for Muse's streamed browser, including remote subframes.
   private static let museRemoteTouchScript = #"""
 (() => {
@@ -848,7 +852,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       rect.top < innerHeight && rect.left < innerWidth;
   };
   const text = el => (el?.textContent || "").trim().replace(/\s+/g, " ");
-  const userControls = el => /^(停止|stop)$/i.test(text(el)) || /^(完成|done|finish)$/i.test(text(el));
+  const userControls = el => /^(停止|stop|중지)$/i.test(text(el)) || /^(完成|done|finish|完了|終了|완료)$/i.test(text(el));
   let currentToolbar = null;
   let remoteMode = false;
   let screens = new Set();
@@ -873,11 +877,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     // with both independent Stop and Done controls. Never hide either action.
     const candidates = document.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div');
     for (const heading of candidates) {
-      if (heading.childElementCount > 0 || !/^(全由你掌控|由你掌控|你已接管|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(heading))) continue;
+      if (heading.childElementCount > 0 || !/^(全由你掌控|由你掌控|你已接管|あなたが操作中|操作を引き継ぎました|직접 제어 중|사용자가 제어 중|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(heading))) continue;
       let box = heading.parentElement;
       for (let depth=0; box && depth<6; depth++, box=box.parentElement) {
         const controls = [...box.querySelectorAll('button,[role="button"]')].filter(userControls);
-        if (controls.some(el=>/^(完成|done|finish)$/i.test(text(el)))) {
+        if (controls.some(el=>/^(完成|done|finish|完了|終了|완료)$/i.test(text(el)))) {
           const r = box.getBoundingClientRect();
           if (r.height > 0 && r.top < innerHeight*.5 && r.height < innerHeight*.48) return box;
           break;
@@ -1123,8 +1127,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   // Never read or forward text from ordinary website input/auth fields.
   let keyboardTarget=null, keyboardBar=null, keyboardEntry=null, keyboardToggle=null, keyboardClose=null, pendingKeyboardFocus=null;
   let composing=false, forwardedComposition="", compositionAt=0, forwardingKey=false;
-  const keyboardLang=()=>/^zh/i.test(document.documentElement?.lang||navigator.language||"");
-  const keyboardLabel=()=>keyboardLang()?"远程键盘":"Remote keyboard";
+  const keyboardLang=()=>String(window.__pkAppLanguage||document.documentElement?.lang||navigator.language||"en").split("-")[0].toLowerCase();
+  const keyboardText=(zh,en,ja,ko)=>({zh,en,ja,ko}[keyboardLang()]||en);
+  const keyboardLabel=()=>keyboardText("远程键盘","Remote keyboard","リモートキーボード","원격 키보드");
   function keyPair(key,target=keyboardTarget,code="",shiftKey=false,ctrlKey=false,altKey=false,metaKey=false){
     if(!target?.isConnected||typeof KeyboardEvent!=="function")return;
     const legacy={Enter:13,Backspace:8,Tab:9,Escape:27,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
@@ -1172,9 +1177,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     const buttonCSS="pointer-events:auto;color:#123453;background:#f5f8fced;border:1px solid #536f9a70;border-radius:13px;min-width:44px;height:44px;box-shadow:0 2px 8px #0003;font:600 21px system-ui;padding:0 10px;";
     keyboardToggle.style.cssText=buttonCSS;
     keyboardEntry=document.createElement("textarea");keyboardEntry.rows=1;keyboardEntry.hidden=true;keyboardEntry.setAttribute("aria-label",keyboardLabel());
-    keyboardEntry.placeholder=keyboardLang()?"远程输入…":"Type remotely…";keyboardEntry.inputMode="text";keyboardEntry.autocomplete="off";keyboardEntry.autocapitalize="off";keyboardEntry.spellcheck=false;
+    keyboardEntry.placeholder=keyboardText("远程输入…","Type remotely…","リモート入力…","원격 입력…");keyboardEntry.inputMode="text";keyboardEntry.autocomplete="off";keyboardEntry.autocapitalize="off";keyboardEntry.spellcheck=false;
     keyboardEntry.style.cssText="pointer-events:auto;width:min(210px,62vw);font:16px system-ui;color:#172c45;background:#f5f8fc;border:1px solid #536f9a70;border-radius:12px;height:44px;padding:9px;box-sizing:border-box;resize:none;";
-    keyboardClose=document.createElement("button");keyboardClose.type="button";keyboardClose.textContent="×";keyboardClose.hidden=true;keyboardClose.setAttribute("aria-label",keyboardLang()?"收起键盘":"Hide keyboard");keyboardClose.style.cssText=buttonCSS;
+    keyboardClose=document.createElement("button");keyboardClose.type="button";keyboardClose.textContent="×";keyboardClose.hidden=true;keyboardClose.setAttribute("aria-label",keyboardText("收起键盘","Hide keyboard","キーボードを閉じる","키보드 닫기"));keyboardClose.style.cssText=buttonCSS;
     keyboardBar.append(keyboardToggle,keyboardEntry,keyboardClose);document.body.appendChild(keyboardBar);
     for(const type of ["pointerdown","pointerup","mousedown","mouseup","click","touchstart","touchend"]){
       keyboardBar.addEventListener(type,e=>e.stopPropagation());
@@ -1751,7 +1756,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   private func installFloatingBall() {
     updateFloatingBallAppearance()
-    floatingBall.accessibilityLabel = AccountSessionLanguage.text("窗口操作", "Window actions")
+    floatingBall.accessibilityLabel = AccountSessionLanguage.text("窗口操作", "Window actions", "ウィンドウ操作", "창 작업")
     floatingBall.addAction(UIAction { [weak self] _ in self?.showWindowControls() }, for: .touchUpInside)
     let drag = UIPanGestureRecognizer(target: self, action: #selector(moveFloatingBall(_:)))
     floatingBall.addGestureRecognizer(drag)
@@ -1795,9 +1800,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     capturedTypedIdentity = ""
     staleResetDone = false
     hasConfirmedAuth = false
-    backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back"), for: .normal)
-    reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh"), for: .normal)
-    popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close"), for: .normal)
+    backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back", "← 戻る", "← 뒤로"), for: .normal)
+    reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh", "更新", "새로 고침"), for: .normal)
+    popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close", "ポップアップを閉じる", "팝업 닫기"), for: .normal)
     titleLabel.text = AccountSessionLanguage.localizeTitle("\(spec.providerName) · \(spec.alias)")
 
     closePopupWebView()
@@ -1812,7 +1817,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     guard let uuid = UUID(uuidString: spec.uuid) else {
       AccountSessionCoordinator.shared.emitSessionFailed(
         spec: spec,
-        reason: AccountSessionLanguage.text("iOS 多资料隔离初始化失败", "Failed to initialize iOS isolated profile")
+        reason: AccountSessionLanguage.text("iOS 多资料隔离初始化失败", "Failed to initialize iOS isolated profile", "iOS の独立プロファイルを初期化できませんでした", "iOS 독립 프로필을 초기화하지 못했습니다")
       )
       dismissSafely()
       return
@@ -1825,7 +1830,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         guard let proxyCfg = Self.buildHttpConnectProxyConfig(raw: proxyRaw) else {
           AccountSessionCoordinator.shared.emitSessionFailed(
             spec: spec,
-            reason: AccountSessionLanguage.text("iOS WebView 无法应用账号代理", "iOS WebView could not apply the account proxy")
+            reason: AccountSessionLanguage.text("iOS WebView 无法应用账号代理", "iOS WebView could not apply the account proxy", "iOS WebView でアカウントのプロキシを適用できません", "iOS WebView에서 계정 프록시를 적용할 수 없습니다")
           )
           dismissSafely()
           return
@@ -1839,7 +1844,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       if let proxyRaw = spec.proxyUrl, !proxyRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         AccountSessionCoordinator.shared.emitSessionFailed(
           spec: spec,
-          reason: AccountSessionLanguage.text("网页账号代理需要 iOS 17 或更新版本", "Web account proxies require iOS 17 or later")
+          reason: AccountSessionLanguage.text("网页账号代理需要 iOS 17 或更新版本", "Web account proxies require iOS 17 or later", "Web アカウントのプロキシは iOS 17 以降が必要です", "웹 계정 프록시에는 iOS 17 이상이 필요합니다")
         )
         dismissSafely()
         return
@@ -1872,7 +1877,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     )
     if spec.providerId == "muse" {
       config.userContentController.addUserScript(
-        WKUserScript(source: Self.museRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        WKUserScript(source: Self.localizedMuseRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
       )
     }
     if let tzScript = spec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -2054,8 +2059,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     let reqArrStr = String(data: reqData, encoding: .utf8) ?? "[\"\"]"
     let payload: [String: Any] = [
       "ok": false,
-      "hostName": AccountSessionLanguage.text("本机", "Local"),
-      "summaryText": AccountSessionLanguage.text("用户已拒绝在远程电脑执行该操作", "User declined remote desktop action"),
+      "hostName": AccountSessionLanguage.text("本机", "Local", "このデバイス", "이 기기"),
+      "summaryText": AccountSessionLanguage.text("用户已拒绝在远程电脑执行该操作", "User declined remote desktop action", "ユーザーがリモート操作を拒否しました", "사용자가 원격 작업을 거부했습니다"),
     ]
     let payloadData = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
     let payloadStr = String(data: payloadData, encoding: .utf8) ?? "{}"
@@ -2098,18 +2103,18 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         return
       }
       let alert = UIAlertController(
-        title: AccountSessionLanguage.text("确认远程执行电脑操作", "Confirm Remote Desktop Action"),
+        title: AccountSessionLanguage.text("确认远程执行电脑操作", "Confirm Remote Desktop Action", "リモートコンピュータの操作を確認", "원격 컴퓨터 작업 확인"),
         message: parsed.summary,
         preferredStyle: .alert
       )
       alert.addAction(UIAlertAction(
-        title: AccountSessionLanguage.text("拒绝", "Deny"),
+        title: AccountSessionLanguage.text("拒绝", "Deny", "拒否", "거부"),
         style: .cancel
       ) { [weak self] _ in
         self?.notifyDesktopActionRejected(requestId: requestId)
       })
       alert.addAction(UIAlertAction(
-        title: AccountSessionLanguage.text("允许执行", "Allow"),
+        title: AccountSessionLanguage.text("允许执行", "Allow", "実行を許可", "실행 허용"),
         style: .destructive
       ) { _ in
         AccountSessionCoordinator.shared.emitDesktopActionRequested(
@@ -2152,7 +2157,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     floatingBall.isHidden = expanded
     let tabs = DiehaoTabBar()
     windowDock = tabs
-    tabs.configure(labels:[AccountSessionLanguage.text("账号","Accounts"),AccountSessionLanguage.text("窗口","Window"),AccountSessionLanguage.text("设置","Settings")],selected:1)
+    tabs.configure(labels:[AccountSessionLanguage.text("账号", "Accounts", "アカウント", "계정"),AccountSessionLanguage.text("窗口", "Window", "ウィンドウ", "창"),AccountSessionLanguage.text("设置", "Settings", "設定", "설정")],selected:1)
     tabs.onPick = { [weak self] index in
       if index == 1 { self?.showWindowControls(expanded:false) }
       else { self?.leaveWindow(settings:index == 2) }
@@ -2185,12 +2190,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     column.addArrangedSubview(tools)
     tools.widthAnchor.constraint(equalTo:column.widthAnchor).isActive = true
     tools.heightAnchor.constraint(equalToConstant:46).isActive = true
-    func item(_ row:UIStackView, _ cn:String, _ en:String, _ icon:String, _ action:@escaping (AccountWebViewController)->Void) {
+    func item(_ row:UIStackView, _ cn:String, _ en:String, _ ja:String, _ ko:String, _ icon:String, _ action:@escaping (AccountWebViewController)->Void) {
       var c = UIButton.Configuration.plain()
       if #available(iOS 26.0, *) { c = .glass() }
       else { c.background.visualEffect = UIBlurEffect(style:.systemMaterial) }
       c.cornerStyle = .capsule
-      c.title = AccountSessionLanguage.text(cn,en)
+      c.title = AccountSessionLanguage.text(cn,en,ja,ko)
       c.image = UIImage(systemName:icon)
       c.imagePlacement = .leading
       c.imagePadding = 4
@@ -2209,12 +2214,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       },for:.touchUpInside)
       row.addArrangedSubview(button)
     }
-    item(tools,"返回","Back","arrow.uturn.backward") { vc in
+    item(tools,"返回","Back","戻る","뒤로","arrow.uturn.backward") { vc in
       if let web = vc.mainWebView, vc.popupContainer.isHidden, web.canGoBack { web.goBack() }
       else { vc.handleBackTapped() }
     }
-    item(tools,"刷新","Reload","arrow.clockwise") { $0.handleReloadTapped() }
-    item(tools,"切号","Switch","person.2") { $0.openSwitcher() }
+    item(tools,"刷新","Reload","更新","새로 고침","arrow.clockwise") { $0.handleReloadTapped() }
+    item(tools,"切号","Switch","切り替え","계정 전환","person.2") { $0.openSwitcher() }
     if expanded && !UIAccessibility.isReduceMotionEnabled {
       column.transform = CGAffineTransform(translationX:0,y:32)
       UIView.animate(withDuration:0.2) { column.transform = .identity }
@@ -2405,10 +2410,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         }
         AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
           spec: currentSpec,
-          reason: AccountSessionLanguage.text(
-            "iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie",
-            "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies."
-          ),
+          reason: AccountSessionLanguage.text("iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie", "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies.", "iOS の内蔵画面では Google OAuth に未対応です。Chrome でログインして Cookie をインポートしてください。", "iOS 내장 화면에서는 Google OAuth를 지원하지 않습니다. Chrome에서 로그인한 후 쿠키를 가져오세요."),
           url: url.absoluteString
         )
         decisionHandler(.cancel)
@@ -2520,10 +2522,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
           }
           AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
             spec: self.currentSpec,
-            reason: AccountSessionLanguage.text(
-              "Google 安全策略禁止内置页授权，请改用邮箱/验证码登录，或在电脑端登录后同步登录态",
-              "Google blocks embedded WebView sign-in. Use email/code login or sync your session from desktop."
-            ),
+            reason: AccountSessionLanguage.text("Google 安全策略禁止内置页授权，请改用邮箱/验证码登录，或在电脑端登录后同步登录态", "Google blocks embedded WebView sign-in. Use email/code login or sync your session from desktop.", "Google のセキュリティポリシーにより埋め込み画面で認証できません。メールまたは確認コードでログインするか、デスクトップでログインしてセッションを同期してください。", "Google 보안 정책으로 내장 화면에서 인증할 수 없습니다. 이메일 또는 인증 코드로 로그인하거나 데스크톱에서 로그인하여 세션을 동기화하세요."),
             url: nil
           )
         }
@@ -2586,10 +2585,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if !committedSent {
       AccountSessionCoordinator.shared.emitSessionFailed(
         spec: currentSpec,
-        reason: AccountSessionLanguage.text(
-          "页面加载失败: \(nsErr.localizedDescription)",
-          "Page load failed: \(nsErr.localizedDescription)"
-        )
+        reason: AccountSessionLanguage.text("页面加载失败: \(nsErr.localizedDescription)", "Page load failed: \(nsErr.localizedDescription)", "ページの読み込み失敗: \(nsErr.localizedDescription)", "페이지 로드 실패: \(nsErr.localizedDescription)")
       )
     }
   }
@@ -2597,13 +2593,13 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   private func showDownloadMessage(title: String, message: String) {
     guard viewIfLoaded?.window != nil, !isBeingDismissed, presentedViewController == nil else { return }
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK"), style: .default))
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK", "OK", "확인"), style: .default))
     present(alert, animated: true)
   }
 
   private func showDownloadFailure(_ error: Error) {
     showDownloadMessage(
-      title: AccountSessionLanguage.text("下载失败", "Download failed"),
+      title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
       message: error.localizedDescription
     )
   }
@@ -2724,10 +2720,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         if savedToPhotos {
           self.presentDownloadCompletedAlert(
             destination: destination,
-            message: AccountSessionLanguage.text(
-              "已保存到相册，并备份至「文件」→「PaneKit」→ Downloads：\(filename)",
-              "Saved to Photos and Files → PaneKit → Downloads: \(filename)"
-            )
+            message: AccountSessionLanguage.text("已保存到相册，并备份至「文件」→「PaneKit」→ Downloads：\(filename)", "Saved to Photos and Files → PaneKit → Downloads: \(filename)", "写真と「ファイル」→「PaneKit」→ Downloads に保存しました: \(filename)", "사진 및 파일 → PaneKit → Downloads에 저장했습니다: \(filename)")
           )
         } else {
           IosMediaSaver.presentShareSheet(fileUrl: destination, from: self)
@@ -2737,10 +2730,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       DispatchQueue.main.async { [weak self] in
         self?.presentDownloadCompletedAlert(
           destination: destination,
-          message: AccountSessionLanguage.text(
-            "已保存到「文件」→「PaneKit」→ Downloads：\(filename)",
-            "Saved in Files → PaneKit → Downloads: \(filename)"
-          )
+          message: AccountSessionLanguage.text("已保存到「文件」→「PaneKit」→ Downloads：\(filename)", "Saved in Files → PaneKit → Downloads: \(filename)", "「ファイル」→「PaneKit」→ Downloads に保存しました: \(filename)", "파일 → PaneKit → Downloads에 저장했습니다: \(filename)")
         )
       }
     }
@@ -2749,18 +2739,18 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   private func presentDownloadCompletedAlert(destination: URL, message: String) {
     guard viewIfLoaded?.window != nil, !isBeingDismissed, presentedViewController == nil else { return }
     let alert = UIAlertController(
-      title: AccountSessionLanguage.text("下载完成", "Download complete"),
+      title: AccountSessionLanguage.text("下载完成", "Download complete", "ダウンロード完了", "다운로드 완료"),
       message: message,
       preferredStyle: .alert
     )
     alert.addAction(UIAlertAction(
-      title: AccountSessionLanguage.text("分享 / 存储", "Share / Save"),
+      title: AccountSessionLanguage.text("分享 / 存储", "Share / Save", "共有 / 保存", "공유 / 저장"),
       style: .default
     ) { [weak self] _ in
       guard let self = self else { return }
       IosMediaSaver.presentShareSheet(fileUrl: destination, from: self)
     })
-    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK"), style: .cancel))
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK", "OK", "확인"), style: .cancel))
     present(alert, animated: true)
   }
 
@@ -2811,8 +2801,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         try? session.handle.close()
         try? FileManager.default.removeItem(at: session.fileUrl.deletingLastPathComponent())
         showDownloadMessage(
-          title: AccountSessionLanguage.text("下载失败", "Download failed"),
-          message: AccountSessionLanguage.text("文件超过 256MB 大小限制", "File exceeds 256MB limit")
+          title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+          message: AccountSessionLanguage.text("文件超过 256MB 大小限制", "File exceeds 256MB limit", "ファイルが 256 MB の上限を超えています", "파일이 256MB 제한을 초과했습니다")
         )
         return
       }
@@ -2850,8 +2840,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
       let reason = (dict["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       showDownloadMessage(
-        title: AccountSessionLanguage.text("下载失败", "Download failed"),
-        message: (reason?.isEmpty == false) ? reason! : AccountSessionLanguage.text("读取下载文件失败", "Failed to read download")
+        title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+        message: (reason?.isEmpty == false) ? reason! : AccountSessionLanguage.text("读取下载文件失败", "Failed to read download", "ダウンロードファイルを読み取れません", "다운로드 파일을 읽을 수 없습니다")
       )
     default:
       break
@@ -2876,8 +2866,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       guard let data else {
         DispatchQueue.main.async {
           self?.showDownloadMessage(
-            title: AccountSessionLanguage.text("下载失败", "Download failed"),
-            message: AccountSessionLanguage.text("无效的数据下载链接", "Invalid data download link")
+            title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+            message: AccountSessionLanguage.text("无效的数据下载链接", "Invalid data download link", "データのダウンロードリンクが無効です", "데이터 다운로드 링크가 잘못되었습니다")
           )
         }
         return
@@ -2954,10 +2944,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
       AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
         spec: currentSpec,
-        reason: AccountSessionLanguage.text(
-          "iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie",
-          "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies."
-        ),
+        reason: AccountSessionLanguage.text("iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie", "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies.", "iOS の内蔵画面では Google OAuth に未対応です。Chrome でログインして Cookie をインポートしてください。", "iOS 내장 화면에서는 Google OAuth를 지원하지 않습니다. Chrome에서 로그인한 후 쿠키를 가져오세요."),
         url: target.absoluteString
       )
       return nil
@@ -2983,7 +2970,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       )
       if currentSpec.providerId == "muse" {
         configuration.userContentController.addUserScript(
-          WKUserScript(source: Self.museRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+          WKUserScript(source: Self.localizedMuseRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
       }
       if let tzScript = currentSpec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -3007,7 +2994,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     popupWebView = popup
     popupCommitted = false
     popupDomainLabel.text = navigationAction.request.url?.host.map { "🔒 \($0)" }
-      ?? AccountSessionLanguage.text("登录窗口", "Sign-in window")
+      ?? AccountSessionLanguage.text("登录窗口", "Sign-in window", "ログインウィンドウ", "로그인 창")
     return popup
   }
 
@@ -3035,8 +3022,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   private func showPerplexityLoginHint() {
     guard presentedViewController == nil else { return }
-    let alert = UIAlertController(title: "Perplexity", message: AccountSessionLanguage.text("内置窗口请使用官网邮箱登录。Google 授权暂不支持。", "Use Perplexity’s email sign-in in this window. Google sign-in is not supported here."), preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("知道了", "OK"), style: .default))
+    let alert = UIAlertController(title: "Perplexity", message: AccountSessionLanguage.text("内置窗口请使用官网邮箱登录。Google 授权暂不支持。", "Use Perplexity’s email sign-in in this window. Google sign-in is not supported here.", "この画面では Perplexity のメールログインをご利用ください。Google ログインには未対応です。", "이 화면에서는 Perplexity 이메일 로그인을 이용하세요. Google 로그인은 지원하지 않습니다."), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("知道了", "OK", "了解", "확인"), style: .default))
     present(alert, animated: true)
   }
 

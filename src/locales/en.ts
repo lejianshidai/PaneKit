@@ -1,4 +1,5 @@
 export const english = {
+  "新增日语与韩语界面": "Added Japanese and Korean interface languages",
   "账号与用量": "Accounts & usage",
   "对话与协作": "Chats & collaboration",
   "系统设置": "System settings",

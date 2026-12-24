@@ -7,30 +7,44 @@ import UIKit
 import WebKit
 
 enum AccountSessionLanguage {
-  private static let prefKey = "maam_ui_english"
-  static var english: Bool = {
-    if UserDefaults.standard.object(forKey: prefKey) != nil {
-      return UserDefaults.standard.bool(forKey: prefKey)
+  private static let prefKey = "maam_ui_language"
+  private static let oldPrefKey = "maam_ui_english"
+  private(set) static var language: String = {
+    let defaults = UserDefaults.standard
+    if let saved = defaults.string(forKey: prefKey), ["zh-CN", "en", "ja", "ko"].contains(saved) { return saved }
+    if defaults.object(forKey: oldPrefKey) != nil {
+      return defaults.bool(forKey: oldPrefKey) ? "en" : "zh-CN"
     }
-    return Locale.preferredLanguages.first?.hasPrefix("zh") != true
+    let system = Locale.preferredLanguages.first ?? "en"
+    if system.hasPrefix("zh") { return "zh-CN" }
+    if system.hasPrefix("ja") { return "ja" }
+    if system.hasPrefix("ko") { return "ko" }
+    return "en"
   }()
 
-  static func setEnglish(_ value: Bool) {
-    self.english = value
+  static func setLanguage(_ value: String) {
+    guard ["zh-CN", "en", "ja", "ko"].contains(value) else { return }
+    self.language = value
     UserDefaults.standard.set(value, forKey: prefKey)
+    UserDefaults.standard.set(value != "zh-CN", forKey: oldPrefKey)
   }
 
-  static func text(_ chinese: String, _ english: String) -> String {
-    return self.english ? english : chinese
+  static func text(_ chinese: String, _ english: String, _ japanese: String? = nil, _ korean: String? = nil) -> String {
+    switch language {
+    case "zh-CN": return chinese
+    case "ja": return japanese ?? english
+    case "ko": return korean ?? english
+    default: return english
+    }
   }
 
   static func localizeTitle(_ raw: String) -> String {
-    guard self.english else { return raw }
+    guard language != "zh-CN" else { return raw }
     return raw
-      .replacingOccurrences(of: "小豆 · 豆包", with: "Xiaodou · Doubao")
+      .replacingOccurrences(of: "小豆 · 豆包", with: text("小豆 · 豆包","Xiaodou · Doubao","Xiaodou · Doubao","Xiaodou · Doubao"))
       .replacingOccurrences(of: "小豆", with: "Xiaodou")
-      .replacingOccurrences(of: "已登录账号", with: "Signed-in account")
-      .replacingOccurrences(of: "待登录账号", with: "Account awaiting sign-in")
+      .replacingOccurrences(of: "已登录账号", with: text("已登录账号","Signed-in account","ログイン済みアカウント","로그인된 계정"))
+      .replacingOccurrences(of: "待登录账号", with: text("待登录账号","Account awaiting sign-in","ログイン待ちアカウント","로그인 대기 계정"))
   }
 }
 
@@ -61,6 +75,7 @@ private struct UiThemeArgs: Decodable {
 
 private struct UiLanguageArgs: Decodable {
   let english: Bool
+  let language: String?
 }
 
 private struct SubscribeEventsArgs: Decodable {
@@ -570,7 +585,7 @@ public class AccountSessionPlugin: Plugin {
     do {
       let args = try invoke.parseArgs(UiLanguageArgs.self)
       DispatchQueue.main.async {
-        AccountSessionLanguage.setEnglish(args.english)
+        AccountSessionLanguage.setLanguage(args.language ?? (args.english ? "en" : "zh-CN"))
         invoke.resolve()
       }
     } catch {
@@ -596,10 +611,7 @@ public class AccountSessionPlugin: Plugin {
       AccountSessionCoordinator.shared.setEventChannel(args.channel)
       invoke.resolve()
     } catch {
-      invoke.reject(AccountSessionLanguage.text(
-        "订阅事件通道失败: \(error.localizedDescription)",
-        "Failed to subscribe to session events: \(error.localizedDescription)"
-      ))
+      invoke.reject(AccountSessionLanguage.text("订阅事件通道失败: \(error.localizedDescription)", "Failed to subscribe to session events: \(error.localizedDescription)", "セッションイベントの購読に失敗しました: \(error.localizedDescription)", "세션 이벤트 구독 실패: \(error.localizedDescription)"))
     }
   }
 
@@ -637,7 +649,7 @@ public class AccountSessionPlugin: Plugin {
         desktopBridgeScript: args.desktopBridgeScript
       )
       guard let parsedUuid = UUID(uuidString: spec.uuid) else {
-        invoke.reject(AccountSessionLanguage.text("账号资料 UUID 无效", "Invalid account profile UUID"))
+        invoke.reject(AccountSessionLanguage.text("账号资料 UUID 无效", "Invalid account profile UUID", "アカウントプロファイルの UUID が無効です", "계정 프로필 UUID가 잘못되었습니다"))
         return
       }
 
@@ -645,7 +657,7 @@ public class AccountSessionPlugin: Plugin {
         let proceedOpen = {
           let existing = AccountSessionCoordinator.shared.beginSession(spec)
           guard AccountSessionCoordinator.shared.isCurrent(spec.switchSeq, spec.viewInstanceId) else {
-            invoke.reject(AccountSessionLanguage.text("切换请求已过期", "Switch request expired"))
+            invoke.reject(AccountSessionLanguage.text("切换请求已过期", "Switch request expired", "切り替えリクエストの期限が切れました", "전환 요청이 만료되었습니다"))
             return
           }
           if let old = NativeManagerChrome.parked {
@@ -661,7 +673,7 @@ public class AccountSessionPlugin: Plugin {
                 hostVC.presentedViewController == nil,
                 !hostVC.isBeingDismissed,
                 !hostVC.isBeingPresented else {
-            invoke.reject(AccountSessionLanguage.text("当前页面正在切换，请稍后重试", "A view transition is in progress, please retry"))
+            invoke.reject(AccountSessionLanguage.text("当前页面正在切换，请稍后重试", "A view transition is in progress, please retry", "画面を切り替えています。しばらくしてから再試行してください。", "화면 전환 중입니다. 잠시 후 다시 시도하세요."))
             return
           }
           let vc = AccountWebViewController(initialSpec: spec)
@@ -678,14 +690,14 @@ public class AccountSessionPlugin: Plugin {
             WKWebsiteDataStore.fetchAllDataStoreIdentifiers { uuids in
               let found = uuids.contains { $0 == parsedUuid }
               if !found {
-                invoke.reject(AccountSessionLanguage.text("已提交账号的 Profile 不存在", "Account profile does not exist"))
+                invoke.reject(AccountSessionLanguage.text("已提交账号的 Profile 不存在", "Account profile does not exist", "アカウントのプロファイルが存在しません", "계정 프로필이 존재하지 않습니다"))
                 return
               }
               proceedOpen()
             }
           } else {
             if !LegacyCookieVault.shared.hasProfile(uuid: spec.uuid) {
-              invoke.reject(AccountSessionLanguage.text("已提交账号的 Profile 不存在", "Account profile does not exist"))
+              invoke.reject(AccountSessionLanguage.text("已提交账号的 Profile 不存在", "Account profile does not exist", "アカウントのプロファイルが存在しません", "계정 프로필이 존재하지 않습니다"))
               return
             }
             proceedOpen()
@@ -695,10 +707,7 @@ public class AccountSessionPlugin: Plugin {
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text(
-        "解析会话参数失败: \(error.localizedDescription)",
-        "Invalid session arguments: \(error.localizedDescription)"
-      ))
+      invoke.reject(AccountSessionLanguage.text("解析会话参数失败: \(error.localizedDescription)", "Invalid session arguments: \(error.localizedDescription)", "セッションの引数が無効です: \(error.localizedDescription)", "세션 인수가 잘못되었습니다: \(error.localizedDescription)"))
     }
   }
 
@@ -710,7 +719,7 @@ public class AccountSessionPlugin: Plugin {
         invoke.resolve()
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("更新标题参数无效", "Invalid title update arguments"))
+      invoke.reject(AccountSessionLanguage.text("更新标题参数无效", "Invalid title update arguments", "タイトル更新の引数が無効です", "제목 변경 인수가 잘못되었습니다"))
     }
   }
 
@@ -737,7 +746,7 @@ public class AccountSessionPlugin: Plugin {
         invoke.resolve()
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("关闭会话参数无效", "Invalid close-session arguments"))
+      invoke.reject(AccountSessionLanguage.text("关闭会话参数无效", "Invalid close-session arguments", "セッション終了の引数が無効です", "세션 종료 인수가 잘못되었습니다"))
     }
   }
 
@@ -746,12 +755,12 @@ public class AccountSessionPlugin: Plugin {
       let args = try invoke.parseArgs(DeleteProfileArgs.self)
       let normUuid = args.uuid.lowercased()
       guard let parsedUuid = UUID(uuidString: normUuid) else {
-        invoke.reject(AccountSessionLanguage.text("账号资料 UUID 无效", "Invalid account profile UUID"))
+        invoke.reject(AccountSessionLanguage.text("账号资料 UUID 无效", "Invalid account profile UUID", "アカウントプロファイルの UUID が無効です", "계정 프로필 UUID가 잘못되었습니다"))
         return
       }
       DispatchQueue.main.async {
         if AccountSessionCoordinator.shared.isUuidActive(normUuid) {
-          invoke.reject(AccountSessionLanguage.text("目标 Profile 视图尚未销毁", "Target profile view is still active"))
+          invoke.reject(AccountSessionLanguage.text("目标 Profile 视图尚未销毁", "Target profile view is still active", "対象プロファイルの画面がまだ開いています", "대상 프로필 화면이 아직 열려 있습니다"))
           return
         }
         if #available(iOS 17.0, *) {
@@ -763,10 +772,7 @@ public class AccountSessionPlugin: Plugin {
             }
             WKWebsiteDataStore.remove(forIdentifier: parsedUuid) { err in
               if let err = err {
-                invoke.reject(AccountSessionLanguage.text(
-                  "删除 iOS 隔离资料失败: \(err.localizedDescription)",
-                  "Failed to delete iOS profile: \(err.localizedDescription)"
-                ))
+                invoke.reject(AccountSessionLanguage.text("删除 iOS 隔离资料失败: \(err.localizedDescription)", "Failed to delete iOS profile: \(err.localizedDescription)", "iOS プロファイルを削除できませんでした: \(err.localizedDescription)", "iOS 프로필을 삭제하지 못했습니다: \(err.localizedDescription)"))
               } else {
                 LegacyCookieVault.shared.deleteProfile(uuid: normUuid)
                 invoke.resolve()
@@ -779,7 +785,7 @@ public class AccountSessionPlugin: Plugin {
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("删除资料参数无效", "Invalid delete-profile arguments"))
+      invoke.reject(AccountSessionLanguage.text("删除资料参数无效", "Invalid delete-profile arguments", "プロファイル削除の引数が無効です", "프로필 삭제 인수가 잘못되었습니다"))
     }
   }
 
@@ -993,7 +999,7 @@ public class AccountSessionPlugin: Plugin {
       guard let parsedUuid = UUID(uuidString: args.uuid),
             let entryUrl = URL(string: args.url),
             let entryHost = entryUrl.host?.lowercased() else {
-        invoke.reject(AccountSessionLanguage.text("账号资料标识或入口地址无效", "Invalid account ID or entry URL"))
+        invoke.reject(AccountSessionLanguage.text("账号资料标识或入口地址无效", "Invalid account ID or entry URL", "アカウント ID または開始 URL が無効です", "계정 ID 또는 시작 URL이 잘못되었습니다"))
         return
       }
       let normUuid = args.uuid.lowercased()
@@ -1001,7 +1007,7 @@ public class AccountSessionPlugin: Plugin {
       enqueueCookieOp { done in
         let finishCopy: ([HTTPCookie]) -> Void = { cookies in
           guard let header = Self.buildCopyCookieHeader(from: cookies, entryHost: entryHost) else {
-            invoke.reject(AccountSessionLanguage.text("该账号暂无可复制的 Cookie，请先登录", "No cookies to copy yet. Please sign in first."))
+            invoke.reject(AccountSessionLanguage.text("该账号暂无可复制的 Cookie，请先登录", "No cookies to copy yet. Please sign in first.", "コピーできる Cookie がまだありません。先にログインしてください。", "복사할 쿠키가 없습니다. 먼저 로그인하세요."))
             done()
             return
           }
@@ -1037,10 +1043,7 @@ public class AccountSessionPlugin: Plugin {
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text(
-        "复制 Cookie 失败: \(error.localizedDescription)",
-        "Failed to copy cookies: \(error.localizedDescription)"
-      ))
+      invoke.reject(AccountSessionLanguage.text("复制 Cookie 失败: \(error.localizedDescription)", "Failed to copy cookies: \(error.localizedDescription)", "Cookie のコピーに失敗しました: \(error.localizedDescription)", "쿠키 복사 실패: \(error.localizedDescription)"))
     }
   }
 
@@ -1049,7 +1052,7 @@ public class AccountSessionPlugin: Plugin {
       let args = try invoke.parseArgs(ImportProfileCookiesArgs.self)
       guard let parsedUuid = UUID(uuidString: args.uuid),
             let defaultUrl = URL(string: args.url) else {
-        invoke.reject(AccountSessionLanguage.text("账号资料标识或服务地址无效", "Invalid account ID or service URL"))
+        invoke.reject(AccountSessionLanguage.text("账号资料标识或服务地址无效", "Invalid account ID or service URL", "アカウント ID またはサービス URL が無効です", "계정 ID 또는 서비스 URL이 잘못되었습니다"))
         return
       }
       let normUuid = args.uuid.lowercased()
@@ -1057,7 +1060,7 @@ public class AccountSessionPlugin: Plugin {
       enqueueCookieOp { done in
         let (parsedCookies, replaceConflicts, _) = Self.parseIncomingCookies(args: args, defaultUrl: defaultUrl)
         if parsedCookies.isEmpty {
-          invoke.reject(AccountSessionLanguage.text("未生成可写入 iOS 容器的 Cookie，请检查粘贴格式", "No valid cookies found for iOS profile. Check format."))
+          invoke.reject(AccountSessionLanguage.text("未生成可写入 iOS 容器的 Cookie，请检查粘贴格式", "No valid cookies found for iOS profile. Check format.", "iOS プロファイルに書き込める Cookie がありません。形式を確認してください。", "iOS 프로필에 저장할 수 있는 쿠키가 없습니다. 형식을 확인하세요."))
           done()
           return
         }
@@ -1066,10 +1069,7 @@ public class AccountSessionPlugin: Plugin {
           if written {
             invoke.resolve()
           } else {
-            invoke.reject(AccountSessionLanguage.text(
-              "部分 Cookie 未写入 iOS 隔离资料",
-              "Some cookies could not be saved to the iOS profile."
-            ))
+            invoke.reject(AccountSessionLanguage.text("部分 Cookie 未写入 iOS 隔离资料", "Some cookies could not be saved to the iOS profile.", "一部の Cookie を iOS プロファイルに保存できませんでした", "일부 쿠키를 iOS 프로필에 저장하지 못했습니다"))
           }
           done()
         }
@@ -1117,10 +1117,7 @@ public class AccountSessionPlugin: Plugin {
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text(
-        "导入 Cookie 失败: \(error.localizedDescription)",
-        "Failed to import cookies: \(error.localizedDescription)"
-      ))
+      invoke.reject(AccountSessionLanguage.text("导入 Cookie 失败: \(error.localizedDescription)", "Failed to import cookies: \(error.localizedDescription)", "Cookie のインポートに失敗しました: \(error.localizedDescription)", "쿠키 가져오기 실패: \(error.localizedDescription)"))
     }
   }
 
@@ -1128,7 +1125,7 @@ public class AccountSessionPlugin: Plugin {
     do {
       let args = try invoke.parseArgs(ExportProfileCookiesArgs.self)
       guard let parsedUuid = UUID(uuidString: args.uuid) else {
-        invoke.reject(AccountSessionLanguage.text("账号资料标识无效", "Invalid account profile ID"))
+        invoke.reject(AccountSessionLanguage.text("账号资料标识无效", "Invalid account profile ID", "アカウントプロファイル ID が無効です", "계정 프로필 ID가 잘못되었습니다"))
         return
       }
       let normUuid = args.uuid.lowercased()
@@ -1177,10 +1174,7 @@ public class AccountSessionPlugin: Plugin {
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text(
-        "导出 Cookie 失败: \(error.localizedDescription)",
-        "Failed to export cookies: \(error.localizedDescription)"
-      ))
+      invoke.reject(AccountSessionLanguage.text("导出 Cookie 失败: \(error.localizedDescription)", "Failed to export cookies: \(error.localizedDescription)", "Cookie のエクスポートに失敗しました: \(error.localizedDescription)", "쿠키 내보내기 실패: \(error.localizedDescription)"))
     }
   }
 
@@ -1190,7 +1184,7 @@ public class AccountSessionPlugin: Plugin {
       guard let url = URL(string: args.url),
             let scheme = url.scheme?.lowercased(),
             scheme == "http" || scheme == "https" else {
-        invoke.reject(AccountSessionLanguage.text("仅允许打开 http/https 外部链接", "Only http/https external URLs are allowed"))
+        invoke.reject(AccountSessionLanguage.text("仅允许打开 http/https 外部链接", "Only http/https external URLs are allowed", "外部リンクは HTTP/HTTPS のみ許可されます", "외부 링크는 HTTP/HTTPS만 허용됩니다"))
         return
       }
       DispatchQueue.main.async {
@@ -1198,12 +1192,12 @@ public class AccountSessionPlugin: Plugin {
           if ok {
             invoke.resolve()
           } else {
-            invoke.reject(AccountSessionLanguage.text("无法调用 Safari 打开链接", "Failed to open URL in Safari"))
+            invoke.reject(AccountSessionLanguage.text("无法调用 Safari 打开链接", "Failed to open URL in Safari", "Safari でリンクを開けません", "Safari에서 링크를 열 수 없습니다"))
           }
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("无效的外部链接参数", "Invalid external URL arguments"))
+      invoke.reject(AccountSessionLanguage.text("无效的外部链接参数", "Invalid external URL arguments", "外部リンクの引数が無効です", "외부 링크 인수가 잘못되었습니다"))
     }
   }
 
@@ -1214,17 +1208,17 @@ public class AccountSessionPlugin: Plugin {
     do {
       let args = try invoke.parseArgs(AuthenticateWebSessionArgs.self)
       guard let url = URL(string: args.url), url.scheme?.lowercased() == "https" else {
-        invoke.reject(AccountSessionLanguage.text("无效的认证地址", "Invalid authorization URL"))
+        invoke.reject(AccountSessionLanguage.text("无效的认证地址", "Invalid authorization URL", "認証 URL が無効です", "인증 URL이 잘못되었습니다"))
         return
       }
       let scheme = args.callbackScheme.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !scheme.isEmpty else {
-        invoke.reject(AccountSessionLanguage.text("无效的回调 Scheme", "Invalid callback scheme"))
+        invoke.reject(AccountSessionLanguage.text("无效的回调 Scheme", "Invalid callback scheme", "コールバックスキームが無効です", "콜백 스킴이 잘못되었습니다"))
         return
       }
       DispatchQueue.main.async { [weak self] in
         guard let self = self else {
-          invoke.reject(AccountSessionLanguage.text("插件已释放", "Plugin deallocated"))
+          invoke.reject(AccountSessionLanguage.text("插件已释放", "Plugin deallocated", "プラグインが解放されました", "플러그인이 해제되었습니다"))
           return
         }
         let anchorWindow = UIApplication.shared.connectedScenes
@@ -1251,12 +1245,14 @@ public class AccountSessionPlugin: Plugin {
           if let nsErr = error as NSError?,
              nsErr.domain == ASWebAuthenticationSessionErrorDomain,
              nsErr.code == ASWebAuthenticationSessionError.canceledLogin.rawValue {
-            invoke.reject(AccountSessionLanguage.text("已取消系统浏览器登录", "System browser sign-in cancelled"))
+            invoke.reject(AccountSessionLanguage.text("已取消系统浏览器登录", "System browser sign-in cancelled", "システムブラウザでのログインをキャンセルしました", "시스템 브라우저 로그인을 취소했습니다"))
             return
           }
           invoke.reject(AccountSessionLanguage.text(
             "系统浏览器登录失败: \(error?.localizedDescription ?? "未知错误")",
-            "System browser sign-in failed: \(error?.localizedDescription ?? "Unknown error")"
+            "System browser sign-in failed: \(error?.localizedDescription ?? "Unknown error")",
+            "システムブラウザでのログインに失敗しました: \(error?.localizedDescription ?? "不明なエラー")",
+            "시스템 브라우저 로그인 실패: \(error?.localizedDescription ?? "알 수 없는 오류")"
           ))
         }
         session.presentationContextProvider = anchor
@@ -1266,11 +1262,11 @@ public class AccountSessionPlugin: Plugin {
         if !session.start() {
           self.activeAuthSession = nil
           self.activeAuthAnchor = nil
-          invoke.reject(AccountSessionLanguage.text("无法拉起 iOS 系统登录窗", "Unable to start iOS sign-in session"))
+          invoke.reject(AccountSessionLanguage.text("无法拉起 iOS 系统登录窗", "Unable to start iOS sign-in session", "iOS のログイン画面を起動できません", "iOS 로그인 화면을 시작할 수 없습니다"))
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("解析系统认证参数失败", "Invalid auth session arguments"))
+      invoke.reject(AccountSessionLanguage.text("解析系统认证参数失败", "Invalid auth session arguments", "システム認証の引数が無効です", "시스템 인증 인수가 잘못되었습니다"))
     }
   }
 
@@ -1279,7 +1275,7 @@ public class AccountSessionPlugin: Plugin {
       let args = try invoke.parseArgs(FetchTextArgs.self)
       guard let url = URL(string: args.url),
             url.scheme?.lowercased() == "https" else {
-        invoke.reject(AccountSessionLanguage.text("仅允许 HTTPS 更新地址", "Only HTTPS update URLs are allowed"))
+        invoke.reject(AccountSessionLanguage.text("仅允许 HTTPS 更新地址", "Only HTTPS update URLs are allowed", "HTTPS の更新 URL のみ許可されます", "HTTPS 업데이트 URL만 허용됩니다"))
         return
       }
       var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
@@ -1295,20 +1291,17 @@ public class AccountSessionPlugin: Plugin {
       let task = session.dataTask(with: req) { data, response, err in
         session.finishTasksAndInvalidate()
         if let err = err {
-          invoke.reject(AccountSessionLanguage.text(
-            "网络请求失败: \(err.localizedDescription)",
-            "Network request failed: \(err.localizedDescription)"
-          ))
+          invoke.reject(AccountSessionLanguage.text("网络请求失败: \(err.localizedDescription)", "Network request failed: \(err.localizedDescription)", "ネットワークリクエスト失敗: \(err.localizedDescription)", "네트워크 요청 실패: \(err.localizedDescription)"))
           return
         }
         guard let httpResp = response as? HTTPURLResponse,
               httpResp.url?.scheme?.lowercased() == "https" else {
-          invoke.reject(AccountSessionLanguage.text("更新响应重定向到了非 HTTPS 地址", "Redirect to non-HTTPS URL rejected"))
+          invoke.reject(AccountSessionLanguage.text("更新响应重定向到了非 HTTPS 地址", "Redirect to non-HTTPS URL rejected", "HTTPS 以外へのリダイレクトを拒否しました", "HTTPS가 아닌 주소로의 리디렉션을 거부했습니다"))
           return
         }
         let payload = data ?? Data()
         if payload.count > 2 * 1024 * 1024 {
-          invoke.reject(AccountSessionLanguage.text("响应内容过大", "Response body too large"))
+          invoke.reject(AccountSessionLanguage.text("响应内容过大", "Response body too large", "レスポンスが大きすぎます", "응답 크기가 너무 큽니다"))
           return
         }
         let body = String(data: payload, encoding: .utf8) ?? ""
@@ -1316,7 +1309,7 @@ public class AccountSessionPlugin: Plugin {
       }
       task.resume()
     } catch {
-      invoke.reject(AccountSessionLanguage.text("解析网络请求参数失败", "Invalid network request arguments"))
+      invoke.reject(AccountSessionLanguage.text("解析网络请求参数失败", "Invalid network request arguments", "ネットワークリクエストの引数が無効です", "네트워크 요청 인수가 잘못되었습니다"))
     }
   }
 
@@ -1326,17 +1319,17 @@ public class AccountSessionPlugin: Plugin {
       let method = args.method.uppercased()
       let allowedMethods: Set<String> = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "MKCOL", "PROPFIND"]
       guard allowedMethods.contains(method) else {
-        invoke.reject(AccountSessionLanguage.text("不支持的 HTTP 方法", "Unsupported HTTP method"))
+        invoke.reject(AccountSessionLanguage.text("不支持的 HTTP 方法", "Unsupported HTTP method", "未対応の HTTP メソッド", "지원하지 않는 HTTP 메서드"))
         return
       }
       guard let url = URL(string: args.url),
             let scheme = url.scheme?.lowercased() else {
-        invoke.reject(AccountSessionLanguage.text("无效的网络请求地址", "Invalid request URL"))
+        invoke.reject(AccountSessionLanguage.text("无效的网络请求地址", "Invalid request URL", "リクエスト URL が無効です", "요청 URL이 잘못되었습니다"))
         return
       }
       let allowLocalHttp = scheme == "http" && Self.isPrivateOrLocalHost(url.host ?? "")
       guard scheme == "https" || allowLocalHttp else {
-        invoke.reject(AccountSessionLanguage.text("仅允许 HTTPS 或局域网内网 WebDAV 地址", "Only HTTPS or private LAN HTTP URLs are allowed"))
+        invoke.reject(AccountSessionLanguage.text("仅允许 HTTPS 或局域网内网 WebDAV 地址", "Only HTTPS or private LAN HTTP URLs are allowed", "HTTPS またはプライベート LAN の WebDAV アドレスのみ許可されます", "HTTPS 또는 사설 LAN WebDAV 주소만 허용됩니다"))
         return
       }
       var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 180)
@@ -1355,23 +1348,20 @@ public class AccountSessionPlugin: Plugin {
       let task = session.dataTask(with: req) { data, response, err in
         session.finishTasksAndInvalidate()
         if let err = err {
-          invoke.reject(AccountSessionLanguage.text(
-            "网络请求失败: \(err.localizedDescription)",
-            "Network request failed: \(err.localizedDescription)"
-          ))
+          invoke.reject(AccountSessionLanguage.text("网络请求失败: \(err.localizedDescription)", "Network request failed: \(err.localizedDescription)", "ネットワークリクエスト失敗: \(err.localizedDescription)", "네트워크 요청 실패: \(err.localizedDescription)"))
           return
         }
         guard let httpResp = response as? HTTPURLResponse else {
-          invoke.reject(AccountSessionLanguage.text("无效的 HTTP 响应", "Invalid HTTP response"))
+          invoke.reject(AccountSessionLanguage.text("无效的 HTTP 响应", "Invalid HTTP response", "HTTP レスポンスが無効です", "HTTP 응답이 잘못되었습니다"))
           return
         }
         if !allowLocalHttp && httpResp.url?.scheme?.lowercased() != "https" {
-          invoke.reject(AccountSessionLanguage.text("响应重定向到了非 HTTPS 地址", "Redirect to non-HTTPS URL rejected"))
+          invoke.reject(AccountSessionLanguage.text("响应重定向到了非 HTTPS 地址", "Redirect to non-HTTPS URL rejected", "HTTPS 以外へのリダイレクトを拒否しました", "HTTPS가 아닌 주소로의 리디렉션을 거부했습니다"))
           return
         }
         let payload = data ?? Data()
         if payload.count > 128 * 1024 * 1024 {
-          invoke.reject(AccountSessionLanguage.text("响应内容过大", "Response body too large"))
+          invoke.reject(AccountSessionLanguage.text("响应内容过大", "Response body too large", "レスポンスが大きすぎます", "응답 크기가 너무 큽니다"))
           return
         }
         let body = String(data: payload, encoding: .utf8) ?? ""
@@ -1379,7 +1369,7 @@ public class AccountSessionPlugin: Plugin {
       }
       task.resume()
     } catch {
-      invoke.reject(AccountSessionLanguage.text("解析网络请求参数失败", "Invalid network request arguments"))
+      invoke.reject(AccountSessionLanguage.text("解析网络请求参数失败", "Invalid network request arguments", "ネットワークリクエストの引数が無効です", "네트워크 요청 인수가 잘못되었습니다"))
     }
   }
 
@@ -1464,7 +1454,7 @@ public class AccountSessionPlugin: Plugin {
         .joined()
         .trimmingCharacters(in: CharacterSet(charactersIn: " ."))
       guard !cleanName.isEmpty, cleanName != ".", cleanName != ".." else {
-        invoke.reject(AccountSessionLanguage.text("无效的文件名", "Invalid filename"))
+        invoke.reject(AccountSessionLanguage.text("无效的文件名", "Invalid filename", "ファイル名が無効です", "파일 이름이 잘못되었습니다"))
         return
       }
       let fmCheck = FileManager.default
@@ -1484,7 +1474,7 @@ public class AccountSessionPlugin: Plugin {
           return parentDir.path.hasPrefix(prefix)
         })
       guard inAllowedDir, fmCheck.fileExists(atPath: sourceUrl.path, isDirectory: &isDir), !isDir.boolValue else {
-        invoke.reject(AccountSessionLanguage.text("缓存文件不存在", "Cached file not found"))
+        invoke.reject(AccountSessionLanguage.text("缓存文件不存在", "Cached file not found", "キャッシュファイルが見つかりません", "캐시 파일을 찾을 수 없습니다"))
         return
       }
       DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1520,7 +1510,7 @@ public class AccountSessionPlugin: Plugin {
             IosMediaSaver.saveMediaFileToPhotoLibrary(fileUrl: destination, kind: mediaKind) { savedToPhotos in
               if savedToPhotos {
                 invoke.resolve(SaveDownloadResult(
-                  location: AccountSessionLanguage.text("相册 & 文件/PaneKit/Downloads/\(finalName)", "Photos & Files/PaneKit/Downloads/\(finalName)")
+                  location: AccountSessionLanguage.text("相册 & 文件/PaneKit/Downloads/\(finalName)", "Photos & Files/PaneKit/Downloads/\(finalName)", "写真とファイル/PaneKit/Downloads/\(finalName)", "사진 및 파일/PaneKit/Downloads/\(finalName)")
                 ))
               } else {
                 if let presenter = self?.resolvePresenterViewController() {
@@ -1542,14 +1532,11 @@ public class AccountSessionPlugin: Plugin {
             invoke.resolve(SaveDownloadResult(location: "PaneKit/Downloads/\(finalName)"))
           }
         } catch {
-          invoke.reject(AccountSessionLanguage.text(
-            "保存文件失败: \(error.localizedDescription)",
-            "Could not save file: \(error.localizedDescription)"
-          ))
+          invoke.reject(AccountSessionLanguage.text("保存文件失败: \(error.localizedDescription)", "Could not save file: \(error.localizedDescription)", "ファイルを保存できませんでした: \(error.localizedDescription)", "파일을 저장하지 못했습니다: \(error.localizedDescription)"))
         }
       }
     } catch {
-      invoke.reject(AccountSessionLanguage.text("解析保存参数失败", "Invalid save arguments"))
+      invoke.reject(AccountSessionLanguage.text("解析保存参数失败", "Invalid save arguments", "保存の引数が無効です", "저장 인수가 잘못되었습니다"))
     }
   }
 
@@ -1560,7 +1547,7 @@ public class AccountSessionPlugin: Plugin {
             presenter.presentedViewController == nil,
             !presenter.isBeingDismissed,
             !presenter.isBeingPresented else {
-        invoke.reject(AccountSessionLanguage.text("无法打开扫码界面", "Could not open the QR scanner"))
+        invoke.reject(AccountSessionLanguage.text("无法打开扫码界面", "Could not open the QR scanner", "QR コード読み取り画面を開けません", "QR 스캔 화면을 열 수 없습니다"))
         return
       }
       let vc = QrScannerViewController { content, cancelled, error in

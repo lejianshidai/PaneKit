@@ -5720,7 +5720,7 @@ function renderTurnstileBlock(slot: TurnstileSlot, action: TurnstileAction): str
   if (!isTurnstileRequiredForSlot(slot)) return "";
   const st = turnstileState[slot];
   const cfg = st.config!;
-  const lang = getLanguage() === "en" ? "en" : "zh-CN";
+  const lang = getLanguage();
   const theme = effectiveTheme() === "dark" ? "dark" : "light";
   const params = new URLSearchParams({
     action,
@@ -10122,7 +10122,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -10401,7 +10401,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     };
 
     const pickLocalizedText = (primary: string, en?: string): string =>
-      getLanguage() === "en" && en && en.trim() ? en.trim() : primary;
+      getLanguage() !== "zh-CN" && en && en.trim() ? en.trim() : primary;
     const revealedSet = new Set(wfModal.revealedWinIds ?? []);
 
     const renderWinCard = (w: LotteryWinItem, isCurrent: boolean) => {
@@ -11435,6 +11435,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <select id="modal-language-select" class="modal-input setting-select">
           <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
           <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
+          <option value="ja" lang="ja" ${getLanguage() === "ja" ? "selected" : ""}>日本語</option>
+          <option value="ko" lang="ko" ${getLanguage() === "ko" ? "selected" : ""}>한국어</option>
         </select>
       </label>
       <div class="appearance-section">
@@ -24465,7 +24467,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: getLanguage() === "zh-CN" ? "全体成员" : "all",
           },
           ...groupByMemberCategory(
             state,
@@ -25020,7 +25022,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "zh-CN" && value !== "en" && value !== "ja" && value !== "ko") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();

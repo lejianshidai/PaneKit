@@ -1,6 +1,10 @@
 // Optional integration test: npm run build; use Playwright Chromium with a local mock Tauri state.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),{chromium}=require('playwright');
 const root=path.resolve(__dirname,'../dist');
+const ts=require('typescript'),vm=require('node:vm');
+function localeDict(l){if(l==='zh-CN')return {};const src=fs.readFileSync(path.resolve(__dirname,'../src/locales/'+l+'.ts'),'utf8'),m={exports:{}};vm.runInNewContext(ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{module:m,exports:m.exports});return m.exports[l==='ja'?'japanese':l==='ko'?'korean':'english'];}
+function localized(l,k,...args){return (localeDict(l)[k]||k).replace(/\{(\d+)\}/g,(_,n)=>String(args[+n]));}
+
 const state={platform:'ios',stateVersion:1,providers:[{id:'muse',name:'Muse',shortName:'Muse',enabled:true,statusText:'',entryUrl:'https://muse.ai/',homepageUrl:'https://muse.ai/',callbackOrigins:[],verifiedMethods:[]}],accounts:[],selectedProviderId:'muse',activeAccount:null,switchingAccount:null,warmAccounts:[],lastCommitted:null,pendingCleanup:[],conflicts:[],notice:null,modalActive:false,settings:{minimizeToTray:false,globalShortcut:'',autoApprove:false,isolateSameProxyKeepAlive:false,silentSyncIntervalMins:15,translationEngine:'free',translationTargetLang:'en',translationSecondaryLang:'en',replyNotificationEnabled:true,replySoundEnabled:true},globalShortcutActive:false,globalShortcutError:null,groupChats:[],activeGroupId:null,externalAgents:[],proxyPools:[],accountErrors:[],customProviders:[],promptTemplates:[],notes:[]};
 state.providers.push({id:'hark',name:'Hark',shortName:'Hark',enabled:true,statusText:'',entryUrl:'https://hark.example/',homepageUrl:'https://hark.example/',callbackOrigins:[],verifiedMethods:[]},{id:'cue',name:'Cue',shortName:'Cue',enabled:true,statusText:'',entryUrl:'https://cue.example/',homepageUrl:'https://cue.example/',callbackOrigins:[],verifiedMethods:[]});
 const acct=(id,provider,alias,rest={})=>({providerId:provider,uuid:id,alias,createdAtMs:100,autoAlias:false,proxyUrl:null,timezone:null,avatarUrl:null,quotaText:null,quotaPercent:null,quotaDetail:null,authState:'authenticated',cookieExpiresAtMs:null,cookieSessionOnly:false,...rest});
@@ -12,7 +16,7 @@ const browser=await chromium.launch({headless:true,...(process.env.PANEKIT_CHROM
 try{
 const errors=[];
 for(const [width,height] of [[320,568],[393,852]]){
-for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
+for(const lang of (process.env.PANEKIT_TEST_LOCALES||'zh-CN,en').split(','))for(const theme of ['light','dark']){
  const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:theme,locale:lang});
  await ctx.addInitScript(({state,lang})=>{
    localStorage.setItem('maam_language',lang);
@@ -42,9 +46,14 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  await nav.click();
  const touch=await ctx.newCDPSession(page);
  async function dragHandle(distance=130){
-   await page.locator('.pk-sheet-grabber').evaluate(el=>{el.closest('.modal-card').scrollTop=0;el.scrollIntoView({block:'nearest'});});const box=await page.locator('.pk-sheet-grabber').boundingBox();assert(box);
+   await page.locator('.pk-sheet-grabber').evaluate(el=>{el.closest('.modal-card').scrollTop=0;el.scrollIntoView({block:'nearest'});});
+   await page.waitForTimeout(250); // wait for the actual sheet entrance transition
+   const box=await page.locator('.pk-sheet-grabber').boundingBox();assert(box);
    const x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2);
-   for(const [type,offset] of [['touchStart',0],['touchMove',25],['touchMove',distance],['touchEnd',0]])await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{id:1,x,y:y+offset}]});
+   for(const [type,offset] of [['touchStart',0],['touchMove',25],['touchMove',distance],['touchEnd',0]]){
+      await touch.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{id:1,x,y:y+offset}]});
+      await page.waitForTimeout(35);
+   }
  }
  await page.locator('#open-dashboard-btn').click();
  await page.locator('.pk-quota-dashboard').waitFor({timeout:5000});
@@ -67,9 +76,9 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  await page.waitForFunction(()=>!document.querySelector('#dash-refresh-all-btn').disabled);
  assert.equal(await page.locator('.pk-quota-card').count(),5);
  const card=page.locator('.pk-quota-card').filter({has:page.locator('.pk-quota-footer .pk-quota-switch[data-dash-switch-uuid="c"]')});
- assert((await card.innerText()).includes(lang==='en'?'Refresh failed':'本次查询失败'));
+ assert((await card.innerText()).includes(localized(lang,'本次查询失败，保留上次数据')));
  assert((await page.locator('.pk-quota-dashboard').innerText()).includes('3.5'));
- assert((await page.locator('.pk-quota-dashboard').innerText()).includes(lang==='en'?'1 succeeded, 1 failed':'1 个成功，1 个失败'));
+ assert((await page.locator('.pk-quota-dashboard').innerText()).includes(localized(lang,'额度查询：{0} 个成功，{1} 个失败',1,1)));
 
  if(width===393&&lang==='zh-CN'&&theme==='light')await page.screenshot({path:'/tmp/pk-dashboard-new.png'});
  await dragHandle();await page.locator('.pk-quota-dashboard').waitFor({state:'detached',timeout:3000});

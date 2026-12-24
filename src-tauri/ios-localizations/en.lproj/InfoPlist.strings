@@ -1,0 +1,4 @@
+"NSPhotoLibraryAddUsageDescription" = "Save images and media to your photo library.";
+"NSPhotoLibraryUsageDescription" = "Access your photo library to save or choose images.";
+"NSMicrophoneUsageDescription" = "Enable live voice conversations on AI assistant pages.";
+"NSCameraUsageDescription" = "Enable video calls or QR code scanning.";

@@ -4,7 +4,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const swift=fs.readFileSync(path.join(__dirname,'../src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift'),'utf8');
 const script=swift.split('private static let museRemoteTouchScript = #"""\n')[1].split('\n"""#')[0];
-assert.equal((swift.match(/WKUserScript\(source: Self\.museRemoteTouchScript, injectionTime: \.atDocumentStart, forMainFrameOnly: false\)/g)||[]).length,2);
+assert.equal((swift.match(/WKUserScript\(source: Self\.localizedMuseRemoteTouchScript, injectionTime: \.atDocumentStart, forMainFrameOnly: false\)/g)||[]).length,2);
 function fixture(host,takeover=false,referrer='') {
   const listeners={},frames=new Map(),timers=[],events=[];
   let seq=1,now=10000;

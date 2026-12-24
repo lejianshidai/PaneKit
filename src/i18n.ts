@@ -1,17 +1,30 @@
 import { english } from "./locales/en";
+import { japanese } from "./locales/ja";
+import { japaneseBackend } from "./locales/ja-backend";
+import { japaneseBackendPattern } from "./locales/ja-patterns";
+import { korean } from "./locales/ko";
 
-export type AppLanguage = "zh-CN" | "en";
+export type AppLanguage = "zh-CN" | "en" | "ja" | "ko";
+const supportedLanguages = ["zh-CN","en","ja","ko"] as const;
+export const isAppLanguage=(v:unknown):v is AppLanguage=>supportedLanguages.some(lang=>lang===v);
 
 const LANGUAGE_STORAGE_KEY = "maam_language";
 const translations: Readonly<Record<string, string>> = english;
+const packs: Readonly<Record<Exclude<AppLanguage,"zh-CN">,Readonly<Record<string,string>>>> = {en:english,ja:{...japanese,...japaneseBackend},ko:korean};
+function translateStatic(source:string):string {
+  if(language==="zh-CN")return source;
+  const pack=packs[language];
+  return Object.hasOwn(pack,source)?pack[source]:Object.hasOwn(translations,source)?translations[source]:source;
+}
 
 function loadLanguage(): AppLanguage {
   try {
     const saved = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (saved === "zh-CN" || saved === "en") return saved;
+    if (isAppLanguage(saved)) return saved;
   } catch {
   }
-  return /^zh(?:-|$)/i.test(navigator.language) ? "zh-CN" : "en";
+  const primary=(navigator.language||"en").toLowerCase().split("-")[0];
+  return primary==="zh"?"zh-CN":primary==="ja"?"ja":primary==="ko"?"ko":"en";
 }
 
 let language = loadLanguage();
@@ -51,12 +64,12 @@ function interpolate(message: string, values: MessageValue[]): string {
 }
 
 export function t(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? translations[source] : source;
+  const message = translateStatic(source);
   return interpolate(message, values);
 }
 
 export function tHtml(source: string, ...values: MessageValue[]): string {
-  const message = language === "en" && Object.hasOwn(translations, source) ? escapeHtml(translations[source]) : source;
+  const message = language==="zh-CN"?source:escapeHtml(translateStatic(source));
   return interpolate(message, values);
 }
 
@@ -499,7 +512,8 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
       "无法创建临时下载目录": "Failed to create temporary download directory",
       "代理配置未就绪": "Proxy configuration is not ready",
     };
-    const head = labelMap[prefix] ?? "Operation failed";
+    const preferred=(language==="ja"||language==="ko")?packs[language][prefix]:undefined;
+    const head = preferred || labelMap[prefix] || (language==="ja"?"操作に失敗しました":language==="ko"?"작업 실패":"Operation failed");
     return rest ? `${head}: ${tBackend(rest)}` : head;
   }],
   [/^(?:ChatGPT|Cue) 登录已失效 \(HTTP (\d+)\)$/, (_, code) => `Sign-in expired (HTTP ${code})`],
@@ -517,16 +531,99 @@ const BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args: string[])
   [/^已将\s*(\d+)\s*个账号切回网页端模式$/, (_, n) => `Switched ${n} accounts back to web view mode`],
 ];
 
+// Keep structured backend numbers, filenames and user-chosen labels intact.
+// These patterns cover frequently displayed account, quota and sync statuses.
+function localizedPair(ja:string,ko:string):string { return language==="ja"?ja:ko; }
+const LOCALIZED_BACKEND_PATTERN_RULES: ReadonlyArray<readonly [RegExp, (...args:string[])=>string]> = [
+  [/^(.+?)\s*·\s*每日$/,(_,p)=>localizedPair(`${tBackend(p)} · 毎日`,`${tBackend(p)} · 매일`)],
+  [/^(.+?)\s*·\s*每月$/,(_,p)=>localizedPair(`${tBackend(p)} · 毎月`,`${tBackend(p)} · 매월`)],
+  [/^(?:已使用|已用)\s*(\d+(?:\.\d+)?)%$/,(_,n)=>localizedPair(`${n}% 使用済み`,`${n}% 사용`)],
+  [/^已用\s*(.+?)\s*\/\s*(.+)$/,(_,u,n)=>localizedPair(`${u} / ${n} 使用済み`,`${u} / ${n} 사용`)],
+  [/^(\d+(?:\.\d+)?)%（剩余\s*(.+?)）$/,(_,n,r)=>localizedPair(`${n}%（残り ${r}）`,`${n}% (남은 양 ${r})`)],
+  [/^剩余(?:额度)?\s*([<\d.]+)\s*亿$/,(_,n)=>localizedPair(`残り ${n} 億`,`남은 양 ${n}억`)],
+  [/^剩余\s*(\d+(?:\.\d+)?)%$/,(_,n)=>localizedPair(`残り ${n}%`,`${n}% 남음`)],
+  [/^剩余(?:额度)?\s*(.+)$/,(_,r)=>localizedPair(`残り ${r}`,`남은 양 ${r}`)],
+  [/^余\s*(.+?)\s*积分$/,(_,r)=>localizedPair(`残り ${r} クレジット`,`${r} 크레딧 남음`)],
+  [/^余\s*(.+)$/,(_,r)=>localizedPair(`残り ${r}`,`${r} 남음`)],
+  [/^(.+?)\s*积分$/,(_,n)=>localizedPair(`${n} クレジット`,`${n} 크레딧`)],
+  [/^Credits 余额\s*(.+)$/,(_,n)=>localizedPair(`クレジット残高: ${n}`,`크레딧 잔액: ${n}`)],
+  [/^当前\s*(.+?)\s*\/\s*(.+)$/,(_,a,b)=>`${a} / ${b}`],
+  [/^今天\s*(.+?)\s*重置$/,(_,tm)=>localizedPair(`今日 ${tm} にリセット`,`오늘 ${tm}에 초기화`)],
+  [/^明天\s*(.+?)\s*重置$/,(_,tm)=>localizedPair(`明日 ${tm} にリセット`,`내일 ${tm}에 초기화`)],
+  [/^(?:将在\s*)?(\d{4})年(\d{1,2})月(\d{1,2})日(?:\s*([0-9:]+))?\s*重置$/,(_,y,m,d,tm)=>localizedPair(`${y}/${m}/${d}${tm?" "+tm:""} にリセット`,`${y}년 ${m}월 ${d}일${tm?" "+tm:""} 초기화`)],
+  [/^(?:将在\s*)?(\d{1,2})月(\d{1,2})日(?:\s*([0-9:]+))?\s*重置$/,(_,m,d,tm)=>localizedPair(`${m}/${d}${tm?" "+tm:""} にリセット`,`${m}월 ${d}일${tm?" "+tm:""} 초기화`)],
+  [/^约\s*(\d+)\s*天后重置$/,(_,n)=>localizedPair(`約 ${n} 日後にリセット`,`약 ${n}일 후 초기화`)],
+  [/^约\s*(\d+)\s*小时\s*(\d+)\s*分\s*后重置$/,(_,h,m)=>localizedPair(`約 ${h} 時間 ${m} 分後にリセット`,`약 ${h}시간 ${m}분 후 초기화`)],
+  [/^约\s*(\d+)\s*小时后重置$/,(_,n)=>localizedPair(`約 ${n} 時間後にリセット`,`약 ${n}시간 후 초기화`)],
+  [/^约\s*(\d+)\s*分钟后重置$/,(_,n)=>localizedPair(`約 ${n} 分後にリセット`,`약 ${n}분 후 초기화`)],
+  [/^(?:每周限额将在|周限额重置时间[:：]?|将在)\s*(.+?)\s*重置$/,(_,tm)=>localizedPair(`${tm} にリセット`,`${tm}에 초기화`)],
+  [/^(?:每周限额将在|周限额重置时间[:：]?|将在)\s*(.+)$/,(_,tm)=>localizedPair(`${tm} にリセット`,`${tm}에 초기화`)],
+  [/^(.+?)\s*重置$/,(_,tm)=>localizedPair(`${tm} にリセット`,`${tm}에 초기화`)],
+  [/^周期[:：]\s*(.+)$/,(_,n)=>localizedPair(`期間: ${n}`,`기간: ${n}`)],
+  [/^有效期至\s*(.+)$/,(_,n)=>localizedPair(`${n} まで有効`,`${n}까지 유효`)],
+  [/^(.+?)额度$/,(_,n)=>localizedPair(`${tBackend(n)} の利用枠`,`${tBackend(n)} 사용량 한도`)],
+  [/^已开启自动同步（每\s*(\d+)\s*分钟\s*\/\s*登录变更即时触发）$/,(_,n)=>localizedPair(`自動同期オン（${n} 分ごと / ログイン変更時）`,`자동 동기화 켜짐(${n}분마다 / 로그인 변경 시 즉시)`)],
+  [/^已开启自动同步（每\s*(\d+)\s*分钟）$/,(_,n)=>localizedPair(`自動同期オン（${n} 分ごと）`,`자동 동기화 켜짐(${n}분마다)`)],
+  [/^已同步\s*(\d+)\s*条最新消息与变更$/,(_,n)=>localizedPair(`${n} 件の新着メッセージと変更を同期しました`,`최신 메시지 및 변경 사항 ${n}개 동기화됨`)],
+  [/^已同步 Cue Agent\/角色列表（共\s*(\d+)\s*个）$/,(_,n)=>localizedPair(`Cue ロールを同期しました（${n} 件）`,`Cue 역할 동기화됨(총 ${n}개)`)],
+  [/^已切换 Cue 角色：(.+)$/,(_,n)=>localizedPair(`Cue ロールを切り替えました: ${n}`,`Cue 역할 전환: ${n}`)],
+  [/^已切换到话题：(.+)$/,(_,n)=>localizedPair(`トピックを切り替えました: ${n}`,`주제 전환: ${n}`)],
+  [/^已添加自定义隔离站点「(.+?)」$/,(_,n)=>localizedPair(`カスタムサイト「${n}」を追加しました`,`사용자 지정 사이트 "${n}" 추가됨`)],
+  [/^已删除自定义站点「(.+?)」$/,(_,n)=>localizedPair(`カスタムサイト「${n}」を削除しました`,`사용자 지정 사이트 "${n}" 삭제됨`)],
+  [/^已导出对话记录至下载目录：(.+)$/,(_,f)=>localizedPair(`履歴を Downloads にエクスポートしました: ${f}`,`대화 기록을 Downloads에 내보냈습니다: ${f}`)],
+  [/^(启动|恢复)检查：本地已是最新$/,(_,phase)=>localizedPair(`${phase==="启动"?"起動":"再開"}時の確認: 最新です`,`${phase==="启动"?"시작":"재개"} 시 확인: 최신 상태`)],
+  [/^(启动|恢复)已自动合并（新增\s*(\d+)\s*\/\s*更新\s*(\d+)\s*账号(?:\s*\/\s*同步\s*(\d+)\s*登录态)?）$/,(_,phase,a,u,c)=>localizedPair(`${phase==="启动"?"起動":"再開"}時に自動統合（追加 ${a}、更新 ${u}${c?`、セッション ${c}`:""}）`,`${phase==="启动"?"시작":"재개"} 시 자동 병합(추가 ${a}, 업데이트 ${u}${c?`, 세션 ${c}`:""})`)],
+  [/^已注册并登录自建账号\s+(.+)$/,(_,u)=>localizedPair(`登録してログインしました: ${u}`,`등록 및 로그인 완료: ${u}`)],
+  [/^已登录自建账号\s+(.+)$/,(_,u)=>localizedPair(`ログインしました: ${u}`,`로그인 완료: ${u}`)],
+  [/^自建同步连接成功，云端已有快照（版本\s*#(\d+)）$/,(_,n)=>localizedPair(`セルフホスト同期に接続しました。リモートスナップショット v${n} あり`,`자체 호스팅 동기화 연결 완료. 원격 스냅샷 v${n} 발견`)],
+  [/^Muse VM 状态异常 \(([^)]+)\)，回退 WebView$/,(_,n)=>localizedPair(`Muse VM の異常（${n}）。WebView に切り替えました`,`Muse VM 상태 이상(${n}). WebView로 전환했습니다`)],
+  [/^(启动|恢复)自动拉取跳过：(.*)$/,(_,phase,r)=>localizedPair(`${phase==="启动"?"起動":"再開"}時の自動取得をスキップ: ${tBackend(r)}`,`${phase==="启动"?"시작":"재개"} 시 자동 가져오기 건너뜀: ${tBackend(r)}`)],
+  [/^(启动|恢复)自动合并失败：(.*)$/,(_,phase,r)=>localizedPair(`${phase==="启动"?"起動":"再開"}時の自動統合に失敗: ${tBackend(r)}`,`${phase==="启动"?"시작":"재개"} 시 자동 병합 실패: ${tBackend(r)}`)],
+  [/^同步完成：新增\s*(\d+)\s*个账号，更新\s*(\d+)\s*个账号，写入\s*(\d+)\s*个账号登录态(?:，合并\s*(\d+)\s*个代理池)?(?:，代理池启动失败（(.*?)）)?(?:，(\d+)\s*个账号登录态写入失败（(.*)）)?$/,(_,a,u,c,p,e,f,r)=>localizedPair(`同期完了: 追加 ${a}、更新 ${u}、セッション保存 ${c}${p?`、プロキシプール統合 ${p}`:""}${e?`、プロキシ起動失敗（${tBackend(e)}）`:""}${f?`、失敗 ${f}（${tBackend(r||"")}）`:""}`,`동기화 완료: 추가 ${a}, 업데이트 ${u}, 세션 저장 ${c}${p?`, 프록시 풀 병합 ${p}`:""}${e?`, 프록시 풀 시작 실패(${tBackend(e)})`:""}${f?`, 실패 ${f}(${tBackend(r||"")})`:""}`)],
+  [/^自动(上传|加密|解密|同步打包)失败：(.*)$/,(_,k,r)=>localizedPair(`自動${({上传:"アップロード",加密:"暗号化",解密:"復号",同步打包:"同期パッケージ作成"} as Record<string,string>)[k]}に失敗: ${tBackend(r)}`,`자동 ${({上传:"업로드",加密:"암호화",解密:"복호화",同步打包:"동기화 패키징"} as Record<string,string>)[k]} 실패: ${tBackend(r)}`)],
+  [/^已为「(.+?)」开启原生轻量单聊，已释放网页视图$/,(_,a)=>localizedPair(`「${a}」の軽量チャットを有効化し、WebView を解放しました`,`"${a}" 경량 채팅을 활성화하고 WebView를 해제했습니다`)],
+  [/^已将「(.+?)」切换回网页端模式$/,(_,a)=>localizedPair(`「${a}」を WebView に戻しました`,`"${a}"을(를) WebView 모드로 전환했습니다`)],
+  [/^已为「(.+?)」刷新代理会话 IP$/,(_,a)=>localizedPair(`「${a}」のプロキシセッション IP を更新しました`,`"${a}"의 프록시 세션 IP를 갱신했습니다`)],
+  [/^已归档并开启新的\s*(.+?)\s*对话$/,(_,n)=>localizedPair(`${tBackend(n)} の会話をアーカイブし、新規チャットを開始しました`,`${tBackend(n)} 대화를 보관하고 새 채팅을 시작했습니다`)],
+  [/^已导出抓包诊断（(\d+)\s*条请求\/帧，(\d+)\s*条脚本线索）：(.+)$/,(_,a,b,p)=>localizedPair(`診断をエクスポートしました（リクエスト/フレーム ${a} 件、スクリプト ${b} 件）: ${p}`,`진단 내보내기 완료(요청/프레임 ${a}개, 스크립트 단서 ${b}개): ${p}`)],
+  [/^Cloudflare 槽位 \[(.+?)\] 连接成功，已检测到云端备份$/,(_,n)=>localizedPair(`Cloudflare スロット [${n}] に接続し、バックアップを検出しました`,`Cloudflare 슬롯 [${n}] 연결 완료. 원격 백업 발견`)],
+  [/^Cloudflare 槽位 \[(.+?)\] 可用（尚无数据，上传后将自动绑定此口令）$/,(_,n)=>localizedPair(`Cloudflare スロット [${n}] は利用可能（空の状態。初回アップロードでパスフレーズが紐付きます）`,`Cloudflare 슬롯 [${n}] 사용 가능(비어 있음, 첫 업로드 시 암호 연결)`)],
+  [/^GitHub Gist 连接成功，已检测到文件\s*(.+)$/,(_,f)=>localizedPair(`GitHub Gist に接続しました。ファイル ${f} を検出`,`GitHub Gist 연결 완료. 파일 ${f} 발견`)],
+  [/^GitHub Gist 连接成功（尚未包含\s*(.+?)，上传后将写入）$/,(_,f)=>localizedPair(`GitHub Gist に接続しました（${f} は未作成。アップロード時に保存）`,`GitHub Gist 연결 완료(${f} 없음, 업로드 시 생성)`)],
+  [/^GitHub Token 验证通过（(.+?)），首次上传将自动创建私有 Gist$/,(_,n)=>localizedPair(`GitHub Token を確認しました（${n}）。初回アップロードで非公開 Gist を作成します`,`GitHub 토큰 확인 완료(${n}). 첫 업로드 시 비공개 Gist를 생성합니다`)],
+  [/^(?:ChatGPT|Cue) 登录已失效 \(HTTP (\d+)\)$/,(_,n)=>localizedPair(`ログイン期限切れ（HTTP ${n}）`,`로그인 만료(HTTP ${n})`)],
+  [/^小豆(?:会话|登录态)已失效\s*\(([^)]+)\)$/,(_,n)=>localizedPair(`Xiaodou セッションの期限が切れました（${n}）`,`Xiaodou 세션 만료(${n})`)],
+  [/^解析上传附件「(.+?)」失败[:：]\s*(.*)$/,(_,n,r)=>localizedPair(`添付ファイル「${n}」の解析に失敗: ${tBackend(r)}`,`첨부 파일 "${n}" 분석 실패: ${tBackend(r)}`)],
+  [/^缓存上传附件「(.+?)」失败[:：]\s*(.*)$/,(_,n,r)=>localizedPair(`添付ファイル「${n}」のキャッシュに失敗: ${tBackend(r)}`,`첨부 파일 "${n}" 캐시 실패: ${tBackend(r)}`)],
+  [/^读取缓存媒体失败[:：]\s*(.*)$/,(_,r)=>localizedPair(`キャッシュされたメディアの読み取りに失敗: ${tBackend(r)}`,`캐시 미디어 읽기 실패: ${tBackend(r)}`)],
+  [/^保存文件失败[:：]\s*(.*)$/,(_,r)=>localizedPair(`ファイルの保存に失敗: ${tBackend(r)}`,`파일 저장 실패: ${tBackend(r)}`)],
+  [/^指挥派单\s*·\s*R(\d+)$/,(_,n)=>localizedPair(`司令塔の割り当て · R${n}`,`지휘자 업무 배정 · R${n}`)],
+  [/^需升级到\s*v([^\s]+)\s*及以上版本方可参与抽奖$/,(_,v)=>localizedPair(`抽選に参加するには v${v} 以降に更新してください`,`추첨에 참여하려면 v${v} 이상으로 업데이트하세요`)],
+  [/^账号需注册满\s*(\d+)\s*小时才能参与本期抽奖$/,(_,h)=>localizedPair(`抽選に参加するには登録から ${h} 時間以上経過している必要があります`,`이번 추첨에 참여하려면 계정 등록 후 ${h}시간이 지나야 합니다`)],
+  [/^已将\s*(\d+)\s*个账号切换为原生轻量模式$/,(_,n)=>localizedPair(`${n} アカウントを軽量モードに切り替えました`,`${n}개 계정을 경량 모드로 전환했습니다`)],
+  [/^已将\s*(\d+)\s*个账号切回网页端模式$/,(_,n)=>localizedPair(`${n} アカウントを WebView モードに戻しました`,`${n}개 계정을 WebView 모드로 전환했습니다`)],
+];
+
 export function tBackend(source: string): string {
-  if (language !== "en" || !source || !CJK_RE.test(source)) {
+  if (language === "zh-CN" || !source || !CJK_RE.test(source)) {
     return source;
   }
   const trimmed = source.trim();
+  if (Object.hasOwn(packs[language],trimmed))return packs[language][trimmed];
   if (Object.hasOwn(translations, trimmed)) {
     return translations[trimmed];
   }
   if (Object.hasOwn(BACKEND_EXACT_EN, trimmed)) {
     return BACKEND_EXACT_EN[trimmed];
+  }
+  if(language==="ja"||language==="ko"){
+    for(const [re,formatter] of LOCALIZED_BACKEND_PATTERN_RULES){
+      const match=trimmed.match(re);if(match)return formatter(...match);
+    }
+  }
+  if(language==="ja"){
+    const localized=japaneseBackendPattern(trimmed,tBackend);
+    if(localized!==undefined)return localized;
   }
   for (const [re, formatter] of BACKEND_PATTERN_RULES) {
     const match = trimmed.match(re);

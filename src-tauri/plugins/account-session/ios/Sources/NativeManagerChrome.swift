@@ -310,7 +310,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     if data["search"] as? Bool == true {
       let search = UISearchBar()
       search.searchBarStyle = .minimal
-      search.placeholder = AccountSessionLanguage.text("搜索账号", "Search accounts")
+      search.placeholder = AccountSessionLanguage.text("搜索账号", "Search accounts", "アカウントを検索", "계정 검색")
       search.text = searchQuery
       search.delegate = self
       body.addArrangedSubview(search)
@@ -424,7 +424,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       drawerRows.append((b, label + " " + subtitle + " " + lookup, provider.isEmpty ? "ext" : "p:" + provider))
     }
     let empty = UILabel()
-    empty.text = AccountSessionLanguage.text("未找到匹配的账号", "No matching accounts")
+    empty.text = AccountSessionLanguage.text("未找到匹配的账号", "No matching accounts", "一致するアカウントがありません", "일치하는 계정이 없습니다")
     empty.textColor = .secondaryLabel
     empty.font = .preferredFont(forTextStyle: .subheadline)
     empty.textAlignment = .center
