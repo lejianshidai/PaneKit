@@ -58,6 +58,18 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  assert.equal(await picker.locator('[data-quick-add-provider]:visible').count(),1);
  await picker.locator('[data-quick-add-provider="perplexity"]').click();
  await page.locator('.pk-account-sheet').waitFor();
+ assert.equal(await page.evaluate(()=>document.activeElement?.matches('input,textarea,[contenteditable=true]')),false,'iOS account sheet must not bring up the keyboard');
+ await page.locator('#modal-alias-input').tap();
+ assert.equal(await page.evaluate(()=>document.activeElement?.id),'modal-alias-input','tap focuses intentional input');
+ // Emulate the visual viewport reduced by a software keyboard. Confirm the
+ // overlay remains inside the available height and the sheet can scroll.
+ const available=height-240;
+ await page.evaluate(h=>{Object.defineProperty(window.visualViewport,'height',{value:h,configurable:true});window.visualViewport.dispatchEvent(new Event('resize'));},available);
+ await page.waitForFunction(()=>document.documentElement.classList.contains('ios-kb-open'));
+ const bounds=await page.locator('.pk-account-sheet').evaluate(e=>({card:e.getBoundingClientRect().height,scroll:e.scrollHeight,visible:e.clientHeight}));
+ assert(bounds.card<=available+1&&bounds.scroll>=bounds.visible,JSON.stringify(bounds));
+ await page.evaluate(()=>{delete window.visualViewport.height;window.visualViewport.dispatchEvent(new Event('resize'));});
+ await page.waitForFunction(()=>!document.documentElement.classList.contains('ios-kb-open'));
  assert.equal(await page.locator('#modal-cookie-import-input').count(),0);
  assert((await page.locator('.pk-account-sheet').innerText()).includes('Perplexity'));
  await page.locator('#modal-alias-input').fill('Project');

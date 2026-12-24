@@ -1,5 +1,6 @@
 // Korean translations: complete static UI locale + exact backend messages.
 export const korean: Readonly<Record<string, string>> = {
+  "iOS 表单只在主动点击输入框后打开键盘": "iOS 양식은 입력란을 직접 탭할 때만 키보드 표시",
   "新增日语与韩语界面": "일본어 및 한국어 인터페이스 추가",
   "账号与用量": "계정 및 사용량",
   "对话与协作": "대화 및 협업",

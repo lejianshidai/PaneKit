@@ -9843,6 +9843,13 @@ async function setModal(
     cueDirectSending = false;
   }
   if (next.kind !== prevKind) {
+    // On iPhone a new sheet must be visible before the user chooses to type.
+    // Blur an underlying search/form input on a sheet transition so render()
+    // cannot restore its keyboard over the newly opened sheet.
+    if(snapshot?.platform==="ios"){
+      const focused=document.activeElement;
+      if(focused instanceof HTMLElement&&focused.matches("input,textarea,[contenteditable=true]"))focused.blur();
+    }
     iosSheetDirty = false;
     if (prevKind === "settings" && modal.kind === "settings" && next.kind !== "settings") {
       imQrPollSeq += 1;
@@ -9913,21 +9920,24 @@ async function setModal(
   } else {
     render();
   }
-  if (next.kind === "add" || next.kind === "rename") {
+  // Desktop retains keyboard-first shortcuts. Mobile form sheets are browse-first:
+  // the user taps the actual field to open the software keyboard.
+  const allowSheetAutofocus = snapshot?.platform !== "ios";
+  if (allowSheetAutofocus && (next.kind === "add" || next.kind === "rename")) {
     const input = document.querySelector<HTMLInputElement>("#modal-alias-input");
     if (input) {
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group") {
+  } else if (allowSheetAutofocus && next.kind === "group") {
     const input = document.querySelector<HTMLInputElement>("#modal-group-name-input");
     if (input) {
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group-knowledge") {
+  } else if (allowSheetAutofocus && next.kind === "group-knowledge") {
     document.querySelector<HTMLTextAreaElement>("#modal-group-context-input")?.focus();
-  } else if (next.kind === "settings" && snapshot?.platform !== "windows") {
+  } else if (allowSheetAutofocus && next.kind === "settings" && snapshot?.platform !== "windows") {
     document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
@@ -10122,7 +10132,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面", "iOS 表单只在主动点击输入框后打开键盘"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -33953,6 +33963,15 @@ async function bootstrap(): Promise<void> {
           "--ios-vv-top",
           `${Math.max(0, Math.round(vv.offsetTop))}px`
         );
+        if(snapshot?.platform==="ios"&&activeEl?.closest(".inline-modal:not(.direct-fullscreen-overlay) .modal-card")){
+          requestAnimationFrame(()=>{
+            if(document.activeElement!==activeEl||!activeEl.isConnected)return;
+            const card=activeEl.closest<HTMLElement>(".modal-card");
+            if(!card)return;
+            const r=activeEl.getBoundingClientRect(),bounds=card.getBoundingClientRect();
+            if(r.bottom>bounds.bottom-16||r.top<bounds.top+22)activeEl.scrollIntoView({block:"nearest",inline:"nearest"});
+          });
+        }
       } else {
         document.documentElement.classList.remove("ios-kb-open");
         document.documentElement.style.removeProperty("--ios-vv-height");

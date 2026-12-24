@@ -1,4 +1,5 @@
 export const english = {
+  "iOS 表单只在主动点击输入框后打开键盘": "iOS form keyboard opens only when tapping a field",
   "新增日语与韩语界面": "Added Japanese and Korean interface languages",
   "账号与用量": "Accounts & usage",
   "对话与协作": "Chats & collaboration",
