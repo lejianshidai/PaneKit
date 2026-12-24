@@ -866,6 +866,13 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
     [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
     [data-pk-remote-row] { padding-block: 3px !important; margin-block: 0 !important; row-gap: 3px !important; min-height: 0 !important; }
+    [data-pk-remote-header-fit] { display: flex !important; flex-flow: row nowrap !important; align-items: center !important; gap: 6px !important; height: auto !important; min-height: 0 !important; padding-block: 6px !important; margin-block: 0 !important; }
+    [data-pk-remote-header-fit][data-pk-remote-header-main] { padding-block: 0 !important; }
+    [data-pk-remote-header-main] { flex: 1 1 0 !important; min-width: 0 !important; }
+    [data-pk-remote-header-label] { flex: 1 1 0 !important; min-width: 0 !important; overflow-wrap: anywhere !important; }
+    [data-pk-remote-header-actions] { display: flex !important; flex-flow: row nowrap !important; align-items: center !important; flex: 0 0 auto !important; gap: 4px !important; width: auto !important; min-width: 0 !important; }
+    [data-pk-remote-header-action] { flex: 0 0 auto !important; width: auto !important; min-width: 44px !important; min-height: 44px !important; padding-inline: 7px !important; white-space: nowrap !important; font-size: 13px !important; }
+    [data-pk-remote-header-close] { flex: 0 0 44px !important; width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; }
     [data-pk-remote-tabs] { padding-block: 2px !important; margin-block: 0 !important; min-height: 44px !important; }
   `;
   function attachStyle() {
@@ -889,6 +896,75 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
     }
     return null;
+  }
+  // The service may move its close (X) button into a separate flex row
+  // when Stop is present. Keep the original elements/handlers, but fit
+  // the title, Stop, Done and X on the same line. Never touch tab-close.
+  const headerFitAttrs=["data-pk-remote-header-fit","data-pk-remote-header-main","data-pk-remote-header-label","data-pk-remote-header-actions","data-pk-remote-header-action","data-pk-remote-header-close"];
+  function clearHeaderFit(){
+    for(const a of headerFitAttrs)for(const el of document.querySelectorAll("["+a+"]"))el.removeAttribute(a);
+  }
+  const closeControl=el=>{
+    if(el.closest('[role="tab"],[role="tablist"]'))return false;
+    const t=text(el),label=[el.getAttribute("aria-label"),el.getAttribute("title"),el.getAttribute("data-testid")].filter(Boolean).join(" ");
+    return /^[×✕✖✗x]$/i.test(t)||/^(?:close|dismiss|关闭|关闭窗口|閉じる|닫기)(?:$|[ -])|(?:^|[-_])(?:close|dismiss)(?:$|[-_])/i.test(label)||
+      (!t&&Boolean(el.querySelector('svg.lucide-x,svg[data-lucide="x"],svg[data-icon="x"],svg[data-icon="close"]')));
+  };
+  function fitHeader(toolbar){
+    if(innerWidth>600)return;
+    const done=[...toolbar.querySelectorAll('button,[role="button"]')].find(el=>/^(完成|done|finish|完了|終了|완료)$/i.test(text(el)));
+    if(!done)return;
+    const heading=[...toolbar.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div')].find(el=>el.childElementCount===0&&/^(全由你掌控|由你掌控|你已接管|あなたが操作中|操作を引き継ぎました|직접 제어 중|사용자가 제어 중|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(el)));
+    if(!heading)return;
+    let root=toolbar;
+    for(let i=0;root&&root!==document.body&&i<4;i++,root=root.parentElement){
+      if(root.querySelector('canvas,video,iframe,[role="tablist"],[role="tab"]'))break;
+      const r=root.getBoundingClientRect();
+      if(r.height>220||r.width<innerWidth*.65)break;
+      const buttons=[...root.querySelectorAll('button,[role="button"]')];
+      const visibleButtons=buttons.filter(el=>{const b=el.getBoundingClientRect();return b.width>0&&b.height>0;});
+      let closes=visibleButtons.filter(closeControl);
+      // Some builds ship an unlabeled icon as the only item on the
+      // overflow row. Move this same small control, not its handler.
+      if(!closes.length){
+        const dr=done.getBoundingClientRect();
+        closes=visibleButtons.filter(el=>{
+          const b=el.getBoundingClientRect();
+          return !text(el)&&!el.closest('[role="tab"],[role="tablist"]')&&Boolean(el.querySelector("svg"))&&
+            b.top>=dr.bottom-4&&b.width<=70&&b.height<=70&&!el.getAttribute("aria-label")&&!el.getAttribute("title");
+        });
+      }
+      if(closes.length!==1)continue;
+      const close=closes[0],actions=buttons.filter(userControls);
+      const branch=(ancestor,el)=>{while(el&&el.parentElement!==ancestor)el=el.parentElement;return el;};
+      const titleBranch=branch(root,heading),doneBranch=branch(root,done),closeBranch=branch(root,close);
+      if(!titleBranch||!doneBranch||!closeBranch)continue;
+      // Only flatten a close-only wrapper, never other page controls.
+      if(closeBranch!==doneBranch&&closeBranch!==titleBranch&&
+        (buttons.some(b=>b!==close&&closeBranch.contains(b))||text(closeBranch)!==text(close)))continue;
+      if(closeBranch===titleBranch&&closeBranch!==doneBranch)continue;
+      const parts=new Set([titleBranch,doneBranch,closeBranch,...actions.map(a=>branch(root,a))]);
+      if([...root.children].some(el=>!parts.has(el)&&getComputedStyle(el).display!=="none"))continue;
+      const mark=(el,a)=>el.setAttribute("data-pk-remote-header-"+a,"");
+      mark(root,"fit");
+      // A nested main row can contain the title and action group.
+      let row=titleBranch===doneBranch?titleBranch:root;
+      for(let d=0;row&&d<5;d++){
+        const label=branch(row,heading),action=branch(row,done);
+        if(!label||!action)break;
+        if(label===action){mark(row,"main");row=label;continue;}
+        if(row!==root){mark(row,"fit");mark(row,"main");}
+        mark(label,"label");
+        if(action!==done)mark(action,"actions");
+        break;
+      }
+      for(const action of actions)mark(action,"action");
+      if(closeBranch!==doneBranch&&closeBranch!==titleBranch){
+        if(closeBranch!==close)mark(closeBranch,"close");
+        mark(close,"close");
+      }else mark(close,"close");
+      return;
+    }
   }
   function compactToolbar(box) {
     box.setAttribute("data-pk-remote-toolbar","");
@@ -1055,9 +1131,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       for(const old of document.querySelectorAll("[data-pk-remote-toolbar],[data-pk-remote-row],[data-pk-remote-tabs]")){
         old.removeAttribute("data-pk-remote-toolbar");old.removeAttribute("data-pk-remote-row");old.removeAttribute("data-pk-remote-tabs");
       }
-      currentToolbar=toolbar;fitRetry=0;
+      clearHeaderFit();currentToolbar=toolbar;fitRetry=0;
     }
     if (toolbar && !toolbar.hasAttribute("data-pk-remote-toolbar")) compactToolbar(toolbar);
+    if(toolbar)fitHeader(toolbar);
     remoteMode=Boolean(toolbar);
     const next=new Set();
     for(const el of document.querySelectorAll(screenSelector)){
@@ -1095,7 +1172,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   const observer=new MutationObserver(schedule);
   observer.observe(document,{childList:true,subtree:true});
   document.addEventListener("DOMContentLoaded",schedule,{once:true});
-  window.addEventListener("resize",()=>{if(!gesture&&!pinch){restoreFit();fitRetry=0;}schedule();},{passive:true});
+  window.addEventListener("resize",()=>{clearHeaderFit();if(!gesture&&!pinch){restoreFit();fitRetry=0;}schedule();},{passive:true});
   document.addEventListener("loadeddata",()=>{fitRetry=0;schedule();},true);
   document.addEventListener("load",e=>{if(e.target?.tagName==="IMG"){fitRetry=0;schedule();}},true);
   schedule();
