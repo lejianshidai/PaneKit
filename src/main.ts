@@ -15,7 +15,7 @@ function localizeProviderShortName(prov: Pick<ProviderInfo, "shortName"> | null 
 
 function localizeAccountAlias(alias: string | null | undefined): string {
   const clean = (alias ?? "").trim();
-  return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
+  return clean === "已登录账号" || clean === "待登录账号" ? t(clean) : (alias ?? "");
 }
 
 function trackFeature(feature: string): void {
@@ -10815,22 +10815,22 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     if (modal.quickBackup) {
       const disabled = busyAny ? "disabled" : "";
       const selected = Boolean(modal.fileImportJsonDraft);
-      return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true" aria-label="账号备份">
+      return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true" aria-label="${tHtml("账号备份")}">
         <div class="modal-card sync-modal-card pk-backup">
-          <div class="settings-mobile-head"><div class="modal-title">账号备份</div>
-            <button id="sync-close-x-btn" type="button" class="ghost-icon-btn modal-close-x" aria-label="关闭" ${disabled}>${ICON_WIN_CLOSE}</button></div>
-          <section><strong>备份全部账号 · ${state.accounts.length}</strong>
-            <p>包含可读取的登录信息。请记好口令，并把文件另存到 iCloud 云盘。</p>
-            <input class="modal-input" id="sync-file-export-pass" type="password" maxlength="128" autocomplete="new-password" aria-label="设置备份口令" placeholder="设置备份口令，至少 8 位" value="${escapeHtml(modal.fileExportPassDraft)}" ${disabled}>
-            <button type="button" class="btn primary" id="sync-file-export-btn" ${disabled} ${state.accounts.length?"":"disabled"}>${modal.fileExportBusy?"正在加密…":"导出全部账号"}</button>
-            ${exportRes?`<p role="status">已备份 ${exportRes.accountCount} 个账号，其中 ${exportRes.cookieAccountCount} 个含 Cookie。本机副本在「文件 → 我的 iPhone → PaneKit → Downloads」。请确认已另存到 App 外。</p>`:""}
+          <div class="settings-mobile-head"><div class="modal-title">${tHtml("账号备份")}</div>
+            <button id="sync-close-x-btn" type="button" class="ghost-icon-btn modal-close-x" aria-label="${tHtml("关闭")}" ${disabled}>${ICON_WIN_CLOSE}</button></div>
+          <section><strong>${tHtml("备份全部账号 · {0}",state.accounts.length)}</strong>
+            <p>${tHtml("包含可读取的登录信息。请记好口令，并把文件另存到 iCloud 云盘。")}</p>
+            <input class="modal-input" id="sync-file-export-pass" type="password" maxlength="128" autocomplete="new-password" aria-label="${tHtml("设置备份口令")}" placeholder="${tHtml("设置备份口令，至少 8 位")}" value="${escapeHtml(modal.fileExportPassDraft)}" ${disabled}>
+            <button type="button" class="btn primary" id="sync-file-export-btn" ${disabled} ${state.accounts.length?"":"disabled"}>${tHtml(modal.fileExportBusy?"正在加密…":"导出全部账号")}</button>
+            ${exportRes?`<p role="status">${tHtml("已备份 {0} 个账号，其中 {1} 个含 Cookie。本机副本在「文件 → 我的 iPhone → PaneKit → Downloads」。请确认已另存到 App 外。",exportRes.accountCount,exportRes.cookieAccountCount)}</p>`:""}
           </section>
-          <section><strong>从备份恢复</strong>
-            <p>仅添加新账号，已有账号按标识跳过。部分平台需要重新登录。仅导入自己的可信备份。</p>
-            <label class="pk-file">${escapeHtml(modal.fileImportFileName||"选择 .maam 备份文件")}<input type="file" id="sync-file-picker" aria-label="选择备份文件" ${disabled}></label>
-            ${selected?`<input class="modal-input" type="password" id="sync-file-import-pass" aria-label="备份口令" placeholder="输入原备份口令" autocomplete="off" maxlength="128" value="${escapeHtml(modal.fileImportPassDraft)}" ${disabled}>
-            <button type="button" id="sync-file-import-btn" class="btn primary" ${disabled}>${modal.fileImportBusy?"正在恢复…":"批量导入账号"}</button>`:""}
-            ${summary?`<p role="status">已新增 ${summary.addedAccounts} 个账号，写入 ${summary.importedCookieAccounts} 个登录态，跳过 ${summary.skippedCookieAccounts} 个登录态。请分别确认登录状态。</p>`:""}
+          <section><strong>${tHtml("从备份恢复")}</strong>
+            <p>${tHtml("仅添加新账号，已有账号按标识跳过。部分平台需要重新登录。仅导入自己的可信备份。")}</p>
+            <label class="pk-file">${escapeHtml(modal.fileImportFileName||t("选择 .maam 备份文件"))}<input type="file" id="sync-file-picker" aria-label="${tHtml("选择备份文件")}" ${disabled}></label>
+            ${selected?`<input class="modal-input" type="password" id="sync-file-import-pass" aria-label="${tHtml("备份口令")}" placeholder="${tHtml("输入原备份口令")}" autocomplete="off" maxlength="128" value="${escapeHtml(modal.fileImportPassDraft)}" ${disabled}>
+            <button type="button" id="sync-file-import-btn" class="btn primary" ${disabled}>${tHtml(modal.fileImportBusy?"正在恢复…":"批量导入账号")}</button>`:""}
+            ${summary?`<p role="status">${tHtml("已新增 {0} 个账号，写入 {1} 个登录态，跳过 {2} 个登录态。请分别确认登录状态。",summary.addedAccounts,summary.importedCookieAccounts,summary.skippedCookieAccounts)}</p>`:""}
           </section>
           ${modal.error?`<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>`:""}
         </div></div>`;
@@ -15247,7 +15247,7 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
   if(state.platform==="ios")return `<div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
     <div class="mobile-quick-menu pk-picker" role="dialog" aria-modal="true" aria-labelledby="pk-picker-title">
       <div class="v21-add-title"><strong id="pk-picker-title">${tHtml("新增账号")}</strong><button id="v21-close" type="button" aria-label="${tHtml("关闭")}">×</button></div>
-      ${enabledProviders.length>4?`<input type="search" id="v21-platform" aria-label="搜索平台" placeholder="${tHtml("搜索平台")}" />`:""}
+      ${enabledProviders.length>4?`<input type="search" id="v21-platform" aria-label="${tHtml("搜索平台")}" placeholder="${tHtml("搜索平台")}" />`:""}
       <div class="pk-platforms">${enabledProviders.map(p=>`<button class="mobile-quick-item" data-quick-add-provider="${escapeHtml(p.id)}" type="button" title="${escapeHtml(localizeProviderName(p))}">${renderProviderLogo(p,"mobile-quick-logo")}<span>${escapeHtml(localizeProviderShortName(p))}</span></button>`).join("")}</div>
       <p id="pk-no-platform" role="status" ${enabledProviders.length?"hidden":""}>${tHtml("暂无匹配平台")}</p>
     </div>`;
@@ -16120,31 +16120,32 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
   const row=(key:keyof typeof paths,title:string,action:string,detail="")=>`<button class="v21-setting yc-row" type="button" ${action.startsWith(":")?`data-ios-go-tab="${action.slice(1)}"`:`id="${action}"`}>
     <svg class="yc-symbol" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="${paths[key]}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <strong>${tHtml(title)}</strong><span>${detail}</span></button>`;
-  const system=page==="me", tools=page==="utilities";
-  const body=system?`
-    ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
-    ${row("system","应用设置","settings-btn")}
-    </section><section>
-    ${row("sync","加密同步","sync-btn")}
-    ${row("globe","隔离站点","open-custom-provider-btn")}
-    ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`:tools?`
-    ${row("notes","全局笔记本","open-notes-mobile-btn")}
-    ${row("bolt","快捷指令","open-prompt-templates-btn")}
-    </section><section>
-    ${row("brain","内置大脑","open-brain-mobile-btn")}
-    ${row("api","API / CLI 成员","manage-external-agents-btn")}`:`
-    ${row("accounts","账号管理",":contacts")}
-    ${row("sync","账号备份","pk-backup-btn")}
-    ${row("chart","额度看板","open-dashboard-btn")}
-    </section><section>
-    ${row("chat","对话","v2-chats",unread?String(Math.min(99,unread))+(unread>99?"+":""):"")}
-    ${row("group","协作","ios-workspace-collab")}
-    </section><section>
-    ${row("box","工具箱",":utilities")}
-    ${row("system","系统设置",":me")}`;
-  const head=system||tools?iosMinimalHeader(system?"系统设置":"工具箱","",true):
+  // Keep every Settings and Toolbox entry directly accessible from the main Settings tab.
+  // The old routes still render the same complete list if restored from a parked session.
+  const section=(title:string,content:string)=>`<h2 class="pk-settings-group-title">${tHtml(title)}</h2><section aria-label="${tHtml(title)}">${content}</section>`;
+  const body=[
+    section("账号与用量",`
+      ${row("accounts","账号管理",":contacts")}
+      ${row("sync","账号备份","pk-backup-btn")}
+      ${row("chart","额度看板","open-dashboard-btn")}`),
+    section("对话与协作",`
+      ${row("chat","对话","v2-chats",unread?String(Math.min(99,unread))+(unread>99?"+":""):"")}
+      ${row("group","协作","ios-workspace-collab")}`),
+    section("系统设置",`
+      ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
+      ${row("system","应用设置","settings-btn")}
+      ${row("sync","加密同步","sync-btn")}
+      ${row("globe","隔离站点","open-custom-provider-btn")}
+      ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`),
+    section("工具箱",`
+      ${row("notes","全局笔记本","open-notes-mobile-btn")}
+      ${row("bolt","快捷指令","open-prompt-templates-btn")}
+      ${row("brain","内置大脑","open-brain-mobile-btn")}
+      ${row("api","API / CLI 成员","manage-external-agents-btn")}`)
+  ].join("");
+  const head=page==="me"||page==="utilities"?iosMinimalHeader("设置","",true):
     `<header class="mobile-im-header wx-mob-header ios-minimal-header"><h1 class="mobile-im-title">${tHtml("设置")}</h1></header>`;
-  return `${head}<div class="mobile-im-scroll v2-list yc-list"><section>${body}</section></div>`;
+  return `${head}<div class="mobile-im-scroll v2-list yc-list pk-settings-list">${body}</div>`;
 }
 function renderIosWindow(state: ManagerSnapshot): string {
   const key = iosWindowAccount ?? state.activeAccount;
@@ -21062,7 +21063,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if(mobileTab==="tools"&&iosWorkspaceCollabOpen){iosWorkspaceCollabOpen=false;render();return;}
     switchMobileTab(iosPrimaryTab);
   });
-  document.querySelector("#ios-workspace-collab")?.addEventListener("click",()=>{iosWorkspaceCollabOpen=true;render();});
+  document.querySelector("#ios-workspace-collab")?.addEventListener("click",()=>{mobileTab="tools";iosPrimaryTab="tools";iosWorkspaceCollabOpen=true;render();});
   document.querySelector("#ios-drawer-search")?.addEventListener("click",()=>{switchMobileTab("messages");document.querySelector<HTMLElement>("#mobile-messages-search")?.focus();});
   document.querySelector("#ios-filter-toggle")?.addEventListener("click",()=>{iosFilterOpen=!iosFilterOpen;if(!iosFilterOpen)iosListEditing=false;rerenderPreservingScroll();});
   const edge=document.querySelector<HTMLElement>(".ios-edge-swipe");
@@ -26058,7 +26059,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         cur.fileImportFileName = "";
         cur.importSummary = null;
         if (!file.size || file.size > 128 * 1024 * 1024 || !/\.(maam|json)$/i.test(file.name)) {
-          throw new Error("请选择不超过 128 MB 的 .maam 备份文件");
+          throw new Error(t("请选择不超过 128 MB 的 .maam 备份文件"));
         }
         cur.fileImportBusy = true;
         render();
@@ -26066,7 +26067,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const text = await file.text();
       if (modal !== cur) return;
       cur.fileImportBusy = false;
-      if (cur.quickBackup && !text.trim()) throw new Error("备份文件为空");
+      if (cur.quickBackup && !text.trim()) throw new Error(t("备份文件为空"));
       cur.fileImportFileName = file.name;
       cur.fileImportJsonDraft = text;
       cur.error = undefined;
@@ -26250,7 +26251,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
     if (cur.quickBackup) {
       cur.fileExportResult = undefined;
-      if (cur.fileExportPassDraft.trim().length < 8) {cur.error="请设置至少 8 位的备份口令";render();return;}
+      if (cur.fileExportPassDraft.trim().length < 8) {cur.error=t("请设置至少 8 位的备份口令");render();return;}
     }
     cur.fileExportBusy = true;
     cur.error = undefined;
@@ -26315,7 +26316,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const cur = modal;
     if (cur.kind !== "sync" || cur.fileImportBusy) return;
     if (cur.quickBackup && (!cur.fileImportPassDraft.trim() || !cur.fileImportJsonDraft)) {
-      cur.error = "请选择文件并输入备份口令";render();return;
+      cur.error = t("请选择文件并输入备份口令");render();return;
     }
     cur.fileImportBusy = true;
     cur.error = undefined;

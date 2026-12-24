@@ -30,6 +30,7 @@ enum AccountSessionLanguage {
       .replacingOccurrences(of: "小豆 · 豆包", with: "Xiaodou · Doubao")
       .replacingOccurrences(of: "小豆", with: "Xiaodou")
       .replacingOccurrences(of: "已登录账号", with: "Signed-in account")
+      .replacingOccurrences(of: "待登录账号", with: "Account awaiting sign-in")
   }
 }
 

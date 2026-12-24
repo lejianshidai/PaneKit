@@ -698,3 +698,13 @@
 :root[data-platform="ios"] .pk-backup :is(.btn,.modal-input,.pk-file){min-height:46px;width:100%;box-sizing:border-box;border-radius:14px;font-size:16px}
 :root[data-platform="ios"] .pk-backup .pk-file{position:relative;background:var(--bg-soft);color:var(--primary);text-align:center;line-height:46px;padding:0 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 :root[data-platform="ios"] .pk-backup .pk-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+
+/* V2.8: direct settings entries, grouped for scanning without another navigation level. */
+:root[data-platform="ios"] .wx-mobile .pk-settings-list .pk-settings-group-title {
+  color:var(--ios-secondary); font-size:13px; font-weight:600;
+  padding:8px 15px 7px; margin:0; line-height:1.3;
+}
+:root[data-platform="ios"] .wx-mobile .pk-settings-list section {margin-bottom:10px}
+:root[data-platform="ios"] .wx-mobile .pk-settings-list button.yc-row strong {
+  overflow-wrap:anywhere; min-width:0;
+}
