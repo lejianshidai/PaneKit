@@ -854,6 +854,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   let screens = new Set();
   const style = document.createElement("style");
   style.textContent = `
+    [data-pk-remote-active], [data-pk-remote-active] *, [data-pk-remote-touch], [data-pk-remote-touch] * { cursor: none !important; }
+    [data-pk-remote-keyboard] [hidden] { display: none !important; }
+    [data-pk-remote-cursor] { visibility: hidden !important; pointer-events: none !important; }
+    [data-pk-remote-gap] { height: 0 !important; min-height: 0 !important; max-height: 0 !important; padding: 0 !important; margin: 0 !important; overflow: hidden !important; }
     [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
     [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
     [data-pk-remote-row] { padding-block: 3px !important; margin-block: 0 !important; row-gap: 3px !important; min-height: 0 !important; }
@@ -895,6 +899,38 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       if (r.top>=bottom-4 && r.top<=bottom+90 && r.height<=110) tabs.setAttribute("data-pk-remote-tabs","");
     }
   }
+  function tidyRemoteChrome(toolbar,next) {
+    // Only remove small software-cursor overlays, never pixels in the video.
+    if (!document.body || !next.size || !(remoteMode || remoteHost || remoteFrame)) return;
+    for(const el of document.querySelectorAll('[data-testid*="cursor" i],[id*="cursor" i],[class*="cursor" i],img[src*="cursor" i]')){
+      if(el.hasAttribute("data-pk-remote-cursor"))continue;
+      const label=[el.id,typeof el.className==="string"?el.className:"",el.getAttribute("data-testid"),el.getAttribute("src")].join(" ");
+      const r=el.getBoundingClientRect();
+      const css=getComputedStyle(el);
+      const namedCursor=/(?:remote|mouse|vnc|pointer|software)[_-]?cursor|cursor[-_](?:overlay|image|layer)|(?:^|[ /])cursor\.(?:png|svg|gif)/i.test(label);
+      const neutralCursor=/\bcursor\b/i.test(label)&&/^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none";
+      if((namedCursor||neutralCursor) &&
+         r.width>0&&r.height>0&&r.width<=64&&r.height<=64&&!el.closest('button,a,input,textarea,[contenteditable=true]'))
+        el.setAttribute("data-pk-remote-cursor","");
+    }
+    if(!toolbar)return;
+    // Collapse only DOM-owned empty black spacers exactly between the native
+    // takeover/tabs and the first rendered desktop surface. Never crop canvas,
+    // video or image content or change its aspect ratio/coordinate mapping.
+    const media=[...next].filter(e=>/^(CANVAS|VIDEO|IMG|IFRAME)$/.test(e.tagName)).map(e=>e.getBoundingClientRect()).filter(r=>r.width>innerWidth*.6);
+    if(!media.length)return;
+    const top=Math.min(...media.map(r=>r.top));
+    let above=toolbar.getBoundingClientRect().bottom;
+    for(const tabs of document.querySelectorAll('[role="tablist"]')){const r=tabs.getBoundingClientRect();if(r.top>=above-6&&r.bottom<=top+4)above=Math.max(above,r.bottom);}
+    if(top-above<8||top-above>100)return;
+    for(const el of document.querySelectorAll('div,section')){
+      if(el.childElementCount||text(el)||el.hasAttribute('data-pk-remote-gap')||el.closest('button,a,[role=button]'))continue;
+      const r=el.getBoundingClientRect();
+      if(r.width<innerWidth*.8||r.height<8||r.height>100||r.top<above-4||r.bottom>top+4)continue;
+      const bg=getComputedStyle(el).backgroundColor;
+      if(/^rgb\(\s*(?:0|[1-9]|1[0-9]),\s*(?:0|[1-9]|1[0-9]),\s*(?:0|[1-9]|1[0-9])\s*\)$/.test(bg))el.setAttribute('data-pk-remote-gap','');
+    }
+  }
   function update() {
     attachStyle();
     const toolbar=findToolbar();
@@ -922,6 +958,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
     for(const old of screens)if(!next.has(old))old.removeAttribute("data-pk-remote-touch");
     screens=next;
+    tidyRemoteChrome(toolbar,next);
+    syncKeyboardControls();
   }
   let queued=false,lastScan=0;
   // A changing remote frame or chat message must not cause repeated DOM
@@ -947,7 +985,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   const blockedControl='button,a,input,textarea,select,[contenteditable=true],[role=button],[role=tab]';
   const hit=(rect,x,y)=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
   const targetFor=(target,x,y)=>{
-    if(!target?.closest || target.closest(blockedControl) || currentToolbar?.contains(target))return null;
+    if(!target?.closest || target.closest(blockedControl) || target.closest("[data-pk-remote-keyboard]") || currentToolbar?.contains(target))return null;
     let screen=target.closest("[data-pk-remote-touch]");
     if(screen && screens.has(screen))return target;
     // Some streamed viewers put a transparent input overlay over canvas,
@@ -959,6 +997,106 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
     return null;
   };
+  // Streamed desktops expose pixels, not editable DOM inputs. Provide an
+  // on-device keyboard bridge only while the remote viewer is available.
+  // Never read or forward text from ordinary website input/auth fields.
+  let keyboardTarget=null, keyboardBar=null, keyboardEntry=null, keyboardToggle=null, keyboardClose=null, pendingKeyboardFocus=null;
+  let composing=false, forwardedComposition="", compositionAt=0, forwardingKey=false;
+  const keyboardLang=()=>/^zh/i.test(document.documentElement?.lang||navigator.language||"");
+  const keyboardLabel=()=>keyboardLang()?"远程键盘":"Remote keyboard";
+  function keyPair(key,target=keyboardTarget,code="",shiftKey=false,ctrlKey=false,altKey=false,metaKey=false){
+    if(!target?.isConnected||typeof KeyboardEvent!=="function")return;
+    const legacy={Enter:13,Backspace:8,Tab:9,Escape:27,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
+    const keyCode=legacy[key]??(key.length===1?key.toUpperCase().charCodeAt(0):0);
+    const mapped=code||(/^[a-z]$/i.test(key)?"Key"+key.toUpperCase():/^\d$/.test(key)?"Digit"+key:key===" "?"Space":legacy[key]?key:"");
+    forwardingKey=true;
+    try{
+      for(const type of ["keydown","keyup"]){
+        const event=new KeyboardEvent(type,{key,code:mapped,shiftKey,ctrlKey,altKey,metaKey,bubbles:true,cancelable:true,composed:true});
+        try{Object.defineProperties(event,{keyCode:{get:()=>keyCode},which:{get:()=>keyCode}});}catch(_){}
+        target.dispatchEvent(event);
+      }
+    }finally{forwardingKey=false;}
+  }
+  function sendText(value){
+    if(!keyboardTarget?.isConnected || typeof value!=="string")return;
+    for(const ch of value)keyPair(ch==="\n"?"Enter":ch);
+  }
+  function hideKeyboard(){
+    if(keyboardEntry===document.activeElement)keyboardEntry.blur();
+    if(keyboardEntry){keyboardEntry.value="";keyboardEntry.hidden=true;}
+    if(keyboardClose)keyboardClose.hidden=true;
+    if(keyboardToggle)keyboardToggle.hidden=false;
+    composing=false;forwardedComposition="";
+  }
+  function showKeyboard(target){
+    if(!target?.isConnected||!keyboardEntry)return;
+    keyboardTarget=target;
+    keyboardEntry.hidden=false;
+    keyboardClose.hidden=false;
+    keyboardToggle.hidden=true;
+    keyboardEntry.focus({preventScroll:true});
+  }
+  function syncKeyboardControls(){
+    if(!document.body)return;
+    const candidates=[...screens].filter(e=>e.tagName!=="IFRAME"&&e.isConnected);
+    const active=Boolean(candidates.length&&(remoteMode||remoteHost||remoteFrame));
+    document.documentElement?.toggleAttribute("data-pk-remote-active",active);
+    if(!active){if(keyboardBar){hideKeyboard();keyboardBar.remove();keyboardBar=keyboardEntry=keyboardToggle=keyboardClose=null;}keyboardTarget=null;return;}
+    if(!keyboardTarget?.isConnected)keyboardTarget=candidates.find(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName))||candidates[0];
+    if(keyboardBar?.isConnected)return;
+    keyboardBar=document.createElement("div");keyboardBar.setAttribute("data-pk-remote-keyboard","");
+    keyboardBar.style.cssText="position:fixed;z-index:2147483000;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 22px);font:14px system-ui;pointer-events:none;";
+    keyboardToggle=document.createElement("button");keyboardToggle.type="button";keyboardToggle.textContent="⌨";keyboardToggle.setAttribute("aria-label",keyboardLabel());keyboardToggle.title=keyboardLabel();
+    const buttonCSS="pointer-events:auto;color:#123453;background:#f5f8fced;border:1px solid #536f9a70;border-radius:13px;min-width:44px;height:44px;box-shadow:0 2px 8px #0003;font:600 21px system-ui;padding:0 10px;";
+    keyboardToggle.style.cssText=buttonCSS;
+    keyboardEntry=document.createElement("textarea");keyboardEntry.rows=1;keyboardEntry.hidden=true;keyboardEntry.setAttribute("aria-label",keyboardLabel());
+    keyboardEntry.placeholder=keyboardLang()?"远程输入…":"Type remotely…";keyboardEntry.inputMode="text";keyboardEntry.autocomplete="off";keyboardEntry.autocapitalize="off";keyboardEntry.spellcheck=false;
+    keyboardEntry.style.cssText="pointer-events:auto;width:min(210px,62vw);font:16px system-ui;color:#172c45;background:#f5f8fc;border:1px solid #536f9a70;border-radius:12px;height:44px;padding:9px;box-sizing:border-box;resize:none;";
+    keyboardClose=document.createElement("button");keyboardClose.type="button";keyboardClose.textContent="×";keyboardClose.hidden=true;keyboardClose.setAttribute("aria-label",keyboardLang()?"收起键盘":"Hide keyboard");keyboardClose.style.cssText=buttonCSS;
+    keyboardBar.append(keyboardToggle,keyboardEntry,keyboardClose);document.body.appendChild(keyboardBar);
+    for(const type of ["pointerdown","pointerup","mousedown","mouseup","click","touchstart","touchend"]){
+      keyboardBar.addEventListener(type,e=>e.stopPropagation());
+    }
+    keyboardToggle.addEventListener("click",()=>showKeyboard(keyboardTarget));
+    keyboardClose.addEventListener("click",hideKeyboard);
+    keyboardEntry.addEventListener("blur",()=>{if(!composing)hideKeyboard();});
+    // The textarea accepts the user's actual iOS IME. Only committed text
+    // is forwarded to the viewer and is immediately cleared locally.
+    keyboardEntry.addEventListener("compositionstart",()=>{composing=true;forwardedComposition="";});
+    keyboardEntry.addEventListener("compositionend",e=>{composing=false;const value=e.data||keyboardEntry.value||"";if(value){sendText(value);forwardedComposition=value;compositionAt=Date.now();}keyboardEntry.value="";});
+    keyboardEntry.addEventListener("input",e=>{
+      if(composing||e.isComposing)return;
+      const value=e.data??keyboardEntry.value;
+      if(forwardedComposition===value&&(e.inputType==="insertCompositionText"||Date.now()-compositionAt<80)){forwardedComposition="";keyboardEntry.value="";return;}
+      if(e.inputType==="deleteContentBackward")keyPair("Backspace");
+      else if(e.inputType==="insertLineBreak"||e.inputType==="insertParagraph")keyPair("Enter");
+      else if(value)sendText(value);
+      forwardedComposition="";keyboardEntry.value="";
+    });
+  }
+  window.addEventListener("keydown",e=>{
+    if(forwardingKey||e.target!==keyboardEntry)return;
+    e.stopImmediatePropagation();
+    if(composing||e.isComposing||e.key==="Process")return;
+    if(/^(Enter|Backspace|Delete|Tab|Escape|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(e.key)||e.ctrlKey||e.metaKey||e.altKey){
+      e.preventDefault();keyPair(e.key,keyboardTarget,e.code,e.shiftKey,e.ctrlKey,e.altKey,e.metaKey);
+    }
+  },true);
+  window.addEventListener("keyup",e=>{if(!forwardingKey&&e.target===keyboardEntry)e.stopImmediatePropagation();},true);
+  function likelyRemoteText(target,x,y){
+    // Prefer actual remote-cursor/ARIA hints; for bitmap-only Chrome use
+    // a narrow address-bar band. Other text fields use the keyboard button.
+    if(!keyboardEntry)return false;
+    if(/^(text|vertical-text)$/.test(target.style?.cursor||getComputedStyle(target).cursor||"")||target.closest('[data-input-focused="true"],[data-remote-input="true"],[class~="cursor-text"]'))return true;
+    for(const el of screens){
+      if(!/^(CANVAS|VIDEO|IMG)$/.test(el.tagName))continue;
+      const r=el.getBoundingClientRect();
+      if(!hit(r,x,y)||r.width<160)continue;
+      if(x>=r.left+r.width*.21&&x<=r.left+r.width*.91&&y>=r.top+r.width*.065&&y<=r.top+r.width*.18)return true;
+    }
+    return false;
+  }
   const stop=e=>{
     if(e.cancelable)e.preventDefault();
     e.stopImmediatePropagation();
@@ -1018,6 +1156,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       g.target.dispatchEvent(new MouseEvent(long?"contextmenu":"click",{...opts,buttons:0}));
       if(double)g.target.dispatchEvent(new MouseEvent("dblclick",{...opts,buttons:0}));
     }finally{replaying=false;}
+    keyboardTarget=g.target;
+    if(!long&&likelyRemoteText(g.target,x,y)){
+      // iOS opens its keyboard most reliably inside the trusted touchend.
+      if(g.source==="pointer")pendingKeyboardFocus={target:g.target,at:Date.now()};
+      else showKeyboard(g.target);
+    }else if(keyboardEntry&&document.activeElement===keyboardEntry&&!long)hideKeyboard();
   };
   const end=(e,x,y,cancelled=false)=>{
     const g=gesture;gesture=null;
@@ -1078,6 +1222,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
   },options);
   window.addEventListener("touchend",e=>{
+    if(pendingKeyboardFocus){
+      const p=pendingKeyboardFocus;pendingKeyboardFocus=null;
+      if(!pinch&&!multi&&Date.now()-p.at<500)showKeyboard(p.target);
+    }
     if(pinch || multi){
       if(pinch)stop(e);
       flushWheel();pinch=null;if(!e.touches.length)multi=false;
@@ -1088,6 +1236,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }else if(gesture?.source==="pointer" || (Date.now()<blockedUntil && targetFor(e.target,e.changedTouches?.[0]?.clientX,e.changedTouches?.[0]?.clientY)))stop(e);
   },options);
   window.addEventListener("touchcancel",e=>{
+    pendingKeyboardFocus=null;
     if(gesture)end(e,gesture.x,gesture.y,true);
     flushWheel();pinch=null;multi=false;
   },options);
@@ -1258,6 +1407,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       view.backgroundColor = UIColor.systemBackground
       contentContainer.backgroundColor = UIColor.systemBackground
       windowLoadingCover?.overrideUserInterfaceStyle = style
+      updateFloatingBallAppearance()
       setNeedsStatusBarAppearanceUpdate()
     }
   }
@@ -1424,30 +1574,63 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     contentContainer.addGestureRecognizer(firstContentTouch)
   }
 
+  private let floatingBallDiameter: CGFloat = 46
+  private let floatingBallEdgeInset: CGFloat = 6
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if isViewLoaded, previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) ?? true {
+      updateFloatingBallAppearance()
+    }
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     let safe = view.safeAreaLayoutGuide.layoutFrame
-    let diameter: CGFloat = 46
-    let x = ballOnRight ? safe.maxX - 9 : safe.minX + 9
+    let diameter = floatingBallDiameter
+    let edgeOffset = diameter / 2 + floatingBallEdgeInset
+    let x = ballOnRight ? safe.maxX - edgeOffset : safe.minX + edgeOffset
     let y = min(safe.maxY - diameter/2 - 12, max(safe.minY + diameter/2 + 12, safe.minY + safe.height * ballY))
     floatingBall.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-    floatingBall.center = ballCenter ?? CGPoint(x: x, y: y)
+    let target = ballCenter ?? CGPoint(x: x, y: y)
+    floatingBall.center = CGPoint(x: min(safe.maxX - edgeOffset, max(safe.minX + edgeOffset, target.x)),
+                                  y: min(safe.maxY - diameter/2 - 12, max(safe.minY + diameter/2 + 12, target.y)))
+    floatingBall.layer.shadowPath = UIBezierPath(ovalIn: floatingBall.bounds).cgPath
   }
 
-  private func installFloatingBall() {
+  private func updateFloatingBallAppearance() {
+    // Keep the native glass material. A contrast backing/ring and a real
+    // glyph remain legible even over a white or similarly colored web page.
+    let style = AccountSessionAppearance.style
+    let dark = style == .dark || (style == .unspecified && traitCollection.userInterfaceStyle == .dark)
     var config: UIButton.Configuration
     if #available(iOS 26.0, *) {
       config = .glass()
     } else {
       config = .plain()
       config.background.visualEffect = UIBlurEffect(style: .systemMaterial)
-      config.background.cornerRadius = 23
+      config.background.cornerRadius = floatingBallDiameter / 2
     }
     config.cornerStyle = .capsule
-    config.baseForegroundColor = .label
+    config.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .bold))
+    config.contentInsets = .zero
+    config.baseForegroundColor = dark ? .white : UIColor(red: 0.09, green: 0.22, blue: 0.35, alpha: 1)
     floatingBall.configuration = config
+    floatingBall.alpha = 1
+    floatingBall.layer.cornerRadius = floatingBallDiameter / 2
+    floatingBall.layer.masksToBounds = false
+    floatingBall.layer.backgroundColor = (dark ? UIColor(white: 0.11, alpha: 0.80) : UIColor(white: 1, alpha: 0.78)).cgColor
+    floatingBall.layer.borderColor = (dark ? UIColor.white.withAlphaComponent(0.50) : UIColor(white: 0.16, alpha: 0.44)).cgColor
+    floatingBall.layer.borderWidth = 1
+    floatingBall.layer.shadowColor = UIColor.black.cgColor
+    floatingBall.layer.shadowOpacity = dark ? 0.45 : 0.25
+    floatingBall.layer.shadowRadius = 6
+    floatingBall.layer.shadowOffset = CGSize(width: 0, height: 2)
+  }
+
+  private func installFloatingBall() {
+    updateFloatingBallAppearance()
     floatingBall.accessibilityLabel = AccountSessionLanguage.text("窗口操作", "Window actions")
-    floatingBall.alpha = 0.69
     floatingBall.addAction(UIAction { [weak self] _ in self?.showWindowControls() }, for: .touchUpInside)
     let drag = UIPanGestureRecognizer(target: self, action: #selector(moveFloatingBall(_:)))
     floatingBall.addGestureRecognizer(drag)
@@ -1461,8 +1644,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       ballStart = floatingBall.center
     case .changed:
       let delta = gesture.translation(in: view)
-      ballCenter = CGPoint(x: min(safe.maxX-23,max(safe.minX+23,ballStart.x+delta.x)),
-                           y: min(safe.maxY-35,max(safe.minY+35,ballStart.y+delta.y)))
+      let edgeOffset = floatingBallDiameter / 2 + floatingBallEdgeInset
+      let yOffset = floatingBallDiameter / 2 + 12
+      ballCenter = CGPoint(x: min(safe.maxX-edgeOffset,max(safe.minX+edgeOffset,ballStart.x+delta.x)),
+                           y: min(safe.maxY-yOffset,max(safe.minY+yOffset,ballStart.y+delta.y)))
       view.setNeedsLayout()
       view.layoutIfNeeded()
     case .ended, .cancelled:

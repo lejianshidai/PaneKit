@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import panekitVersionText from "../panekit-version.txt?raw";
+import { avatarDataUrl, readAvatar, writeAvatar, prepareAvatar, museAvatarPresets } from "./panekit-account-avatar";
 const PANEKIT_VERSION = panekitVersionText.trim();
 const PANEKIT_GITHUB_URL = "https://github.com/lejianshidai/PaneKit";
 import { invoke } from "@tauri-apps/api/core";
@@ -319,6 +320,8 @@ type AccountDraft = {
   proxyTestResult?: ProxyTestResult | null;
   confirmClear?: boolean;
   lightweightChat?: boolean;
+  avatarDraft?: string;
+  avatarProcessing?: boolean;
 };
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
@@ -10112,7 +10115,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -12618,6 +12621,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
             </div>
           ` : ""}
+          ${platform==="ios"&&currentAcc?renderPkAvatarPicker(currentAcc,state.providers.find(p=>p.id===currentAcc.providerId)??provider,accountModal.avatarDraft??readAvatar(currentAcc),saving||Boolean(accountModal.avatarProcessing)):""}
           ${!isBatch ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
           ${platform==="ios"&&supportsProxy?`<details class="pk-disclosure" id="pk-network" ${!!selectedPool||!!modal.proxyDraft||proxyTesting||modal.error||document.querySelector("#pk-network[open]")?"open":""}><summary>${tHtml("网络与代理")}</summary>`:""}
           ${supportsProxy ? `
@@ -16303,15 +16307,36 @@ function pkMergeOrder(previous:string[],all:string[],visible:string[],from:numbe
   return previous.map(id=>present.has(id)?reordered[j++]:id).concat(reordered.slice(j));
 }
 let pkSorting=false;
+function renderPkAccountAvatar(a:AccountRecord, p:ProviderInfo, choice=readAvatar(a)):string {
+  const url=avatarDataUrl(choice);
+  return url ? `<img class="pk-custom-avatar" src="${escapeHtml(url)}" alt="" draggable="false"/>` : renderProviderLogo(p,"ios-work-logo");
+}
+async function openPkAccountEdit(a:AccountRecord):Promise<void>{
+  await setModal({
+    kind:"rename",account:a,draft:a.autoAlias?"":a.alias,
+    proxyDraft:a.proxyUrl??"",proxyRelayModeDraft:a.proxyViaRelay?"relay":a.proxySkipSystemProxy?"none":"system",
+    proxyRelayUrlDraft:a.proxyRelayUrl??"",proxyPoolIdDraft:a.proxyPoolId??"",proxyPoolNodeIdDraft:a.proxyPoolNodeId??"",
+    timezoneDraft:a.timezone??"",cookieDraft:"",lightweightChat:Boolean(a.lightweightChat),avatarDraft:readAvatar(a)
+  });
+}
+function renderPkAvatarPicker(a:AccountRecord, p:ProviderInfo, choice:string, disabled:boolean):string{
+  const option=(value:string,label:string,html:string)=>`<button type="button" class="pk-avatar-option" data-pk-avatar-choice="${escapeHtml(value)}" aria-pressed="${choice===value}" aria-label="${escapeHtml(label)}" ${disabled?"disabled":""}>${html}<small>${escapeHtml(label)}</small></button>`;
+  const variants=a.providerId==="muse"?museAvatarPresets.map(v=>option("preset:"+v.id,t(v.label),`<img src="${v.url}" alt="" draggable="false"/>`)).join(""):"";
+  return `<section class="pk-avatar-editor"><div class="pk-avatar-head"><span class="pk-avatar-preview">${renderPkAccountAvatar(a,p,choice)}</span><div><strong>${tHtml("账号头像")}</strong><small>${escapeHtml(localizeAccountAlias(a.alias))}</small></div><button type="button" class="btn" id="pk-avatar-upload" ${disabled?"disabled":""}>${tHtml("上传头像")}</button><input id="pk-avatar-file" type="file" accept="image/*" hidden></div>
+  <div class="pk-avatar-grid">${option("",t("默认头像"),renderProviderLogo(p,"ios-work-logo"))}${variants}</div>
+  <small class="pk-avatar-hint">${tHtml("头像仅保存在本机，不修改网站账号或登录态。")}</small></section>`;
+}
 function pkBindSort(scope:HTMLElement){
   const selector="[data-pk-order]";
-  let row:HTMLElement|null=null, timer=0, frame=0;
-  let startX=0,startY=0,lastY=0,startScroll=0,from=-1,to=-1,offset=0;
+  let row:HTMLElement|null=null, timer=0, editTimer=0, frame=0;
+  let startX=0,startY=0,lastY=0,startScroll=0,from=-1,to=-1,offset=0,touchId=-1;
+  let moved=false;
   let visible:HTMLElement[]=[], centers:number[]=[];
   const key=(el:HTMLElement)=>el.dataset.pkOrder!;
   const all=()=>Array.from(scope.querySelectorAll<HTMLElement>(selector));
   const cleanup=()=>{
     window.clearTimeout(timer);
+    window.clearTimeout(editTimer);
     window.cancelAnimationFrame(frame);
     window.removeEventListener("blur",abort);
     window.removeEventListener("pagehide",abort);
@@ -16321,13 +16346,14 @@ function pkBindSort(scope:HTMLElement){
     scope.removeEventListener("touchcancel",abort,true);
     document.removeEventListener("touchstart",multi,true);
   };
-  function finish(commit:boolean){
+  function finish(commit:boolean,edit=false){
     if(!row)return;
+    const account=edit?snapshot?.accounts.find(a=>a.providerId===row?.dataset.providerId&&a.uuid===row?.dataset.switchUuid):undefined;
     cleanup();
     if(!pkSorting){row=null;return;}
     pkSorting=false;
     suppressMobileRowClickUntilMs=Date.now()+450;
-    if(commit&&to!==from&&scope.isConnected){
+    if(commit&&moved&&to!==from&&scope.isConnected){
       pkLocalOrder=pkMergeOrder(pkReadOrder(),all().map(key),visible.map(key),from,to);
       try{localStorage.setItem(pkOrderKey,JSON.stringify(pkLocalOrder));}catch{ /* session fallback */ }
     }
@@ -16335,6 +16361,18 @@ function pkBindSort(scope:HTMLElement){
     row.classList.remove("pk-lift");
     for(const el of visible)el.style.removeProperty("transform");
     row=null;
+    if(account&&modal.kind==="none"){
+      // WebKit can synthesize a click at the release position even if the
+      // old row was replaced by the editor while the finger was held.
+      const x=startX,y=startY;
+      const shield=(event:MouseEvent)=>{
+        if(Math.hypot(event.clientX-x,event.clientY-y)>28 || !event.isTrusted || (event as MouseEvent & {sourceCapabilities?:{firesTouchEvents:boolean}}).sourceCapabilities?.firesTouchEvents===false)return;
+        event.preventDefault();event.stopImmediatePropagation();document.removeEventListener("click",shield,true);
+      };
+      document.addEventListener("click",shield,true);
+      window.setTimeout(()=>document.removeEventListener("click",shield,true),1600);
+      void openPkAccountEdit(account);return;
+    }
     if(scope.isConnected)rerenderPreservingScroll();
   }
   function abort(){finish(false);}
@@ -16347,7 +16385,7 @@ function pkBindSort(scope:HTMLElement){
       window.cancelAnimationFrame(frame);
       draw();
     }
-    finish(true);
+    finish(true,pkSorting&&!moved);
   }
   function draw(){
     if(!row||!pkSorting)return;
@@ -16383,6 +16421,7 @@ function pkBindSort(scope:HTMLElement){
     if(!ev.cancelable){abort();return;}
     ev.preventDefault();
     ev.stopPropagation();
+    if(Math.hypot(pt.clientX-startX,pt.clientY-startY)>8){moved=true;window.clearTimeout(editTimer);}
     lastY=pt.clientY;
   }
   scope.addEventListener("touchmove",move,{capture:true,passive:false});
@@ -16398,8 +16437,10 @@ function pkBindSort(scope:HTMLElement){
     if(!hit)return;
     visible=all().filter(el=>!el.hidden);
     from=to=visible.indexOf(hit);
-    if(from<0||visible.length<2)return;
+    if(from<0||(!hit.dataset.switchUuid&&visible.length<2))return;
     row=hit;
+    moved=false;
+    touchId=ev.touches[0].identifier;
     startX=ev.touches[0].clientX;
     startY=lastY=ev.touches[0].clientY;
     startScroll=scope.scrollTop;
@@ -16418,6 +16459,15 @@ function pkBindSort(scope:HTMLElement){
       scope.classList.add("pk-sorting");
       row.classList.add("pk-lift");
       frame=requestAnimationFrame(draw);
+      if(row.dataset.switchUuid)editTimer=window.setTimeout(()=>{
+        if(!row||!row.isConnected||moved||modal.kind!=="none"){return;}
+        // The edit opens while held; swallow only the original finger's release.
+        const id=touchId;
+        const consume=(e:TouchEvent)=>{if(Array.from(e.changedTouches).some(t=>t.identifier===id)){e.preventDefault();e.stopPropagation();document.removeEventListener("touchend",consume,true);}};
+        document.addEventListener("touchend",consume,{capture:true,passive:false});
+        window.setTimeout(()=>document.removeEventListener("touchend",consume,true),3000);
+        finish(false,true);
+      },400);
     },380);
   },{passive:true});
 }
@@ -16488,7 +16538,7 @@ function v2Rows(state:ManagerSnapshot,drawer:boolean):string {
       const suffix=ids.length>1?" · "+String(ids.indexOf(a.uuid)+1).padStart(2,"0"):"";
       const id=JSON.stringify(["account",a.providerId,a.uuid]);
       const row=`<button type="button" data-pk-order="${escapeHtml(id)}" data-pk-search="${escapeHtml(localizeProviderName(p))}" class="ios-window-account-row ${active?"active":""}" data-ios-window-account data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}">
-        <span class="ios-window-account-logo">${renderProviderLogo(p,"ios-work-logo")}</span>
+        <span class="ios-window-account-logo">${renderPkAccountAvatar(a,p)}</span>
         <span class="ios-window-account-name"><strong>${escapeHtml((generic?platform:nickname)+suffix)}</strong>${generic?"":`<small>${escapeHtml(platform)}</small>`}</span>
         <span class="ios-window-account-indicator">${a.authState!=="authenticated"?tHtml("未登录"):active?(drawer?"✓":tHtml("当前窗口")):""}</span></button>`;
       manual.set(id,row);
@@ -16556,7 +16606,7 @@ function renderIosChooser(state: ManagerSnapshot): string {
       <div class="ios-chooser-grab" aria-hidden="true"></div>
       <header><h2>${tHtml("选择 AI")}</h2><button id="ios-chooser-close" class="ios-glass-circle" type="button" aria-label="${tHtml("关闭")}">×</button></header>
       <div class="ios-chooser-scroll">
-        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderProviderLogo(providers.get(a.providerId)!,"ios-work-logo")}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
+        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderPkAccountAvatar(a,providers.get(a.providerId)!)}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         ${external.map(e=>`<button class="ios-chooser-row" type="button" data-mobile-ext-chat-id="${escapeHtml(e.id)}"><span class="ios-minimal-avatar">${ICON_USER_PLUS}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(e.name)}</strong><small>${e.kind==="openai_api"?"API":"CLI"}</small></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         <button class="ios-chooser-row ios-chooser-add" data-pk-add type="button"><span class="ios-minimal-avatar">${ICON_PLUS}</span><span>${tHtml("新增账号")}</span></button>
       </div>
@@ -19877,7 +19927,7 @@ function syncIosNativeChrome(): void {
   const tabs=!(inlineFull&&mobileTab==="window"&&document.querySelector(".ios-window-inline"))&&!locked&&!iosDrawerOpen&&!keyboard&&dock?Array.from(dock.querySelectorAll<HTMLElement>("[data-mobile-tab]")).map(el=>button(el,num++)): [];
   const headers=!locked&&!iosDrawerOpen?Array.from(document.querySelectorAll<HTMLElement>(".ios-glass-circle")).filter(el=>el.offsetWidth>0&&el.offsetHeight>0).map(el=>button(el,num++)):[];
   const drawer=iosDrawerOpen&&!locked?document.querySelector<HTMLElement>("#ios-drawer-panel"):null;
-  const rows=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-ios-window-account]")).filter(el=>el.id!=="ios-drawer-close").map(el=>{const {frame,...rest}=button(el,num++);return {...rest,lookup:el.dataset.pkSearch||""};}):[];
+  const rows=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-ios-window-account]")).filter(el=>el.id!=="ios-drawer-close").map(el=>{const {frame,...rest}=button(el,num++);const a=snapshot?.accounts.find(a=>a.providerId===rest.provider&&a.uuid===rest.uuid);return {...rest,avatar:a?avatarDataUrl(readAvatar(a)):"",lookup:el.dataset.pkSearch||""};}):[];
   const categories=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-pk-group]")).map(el=>({key:el.dataset.pkGroup||"",name:el.dataset.pkLabel||"",count:el.querySelector("small")?.textContent||""})):[];
   const footer=drawer?Array.from(drawer.querySelectorAll<HTMLElement>(".ios-drawer-footer button")).map(el=>{const {frame,...rest}=button(el,num++);return rest;}):[];
   const close=drawer?.querySelector<HTMLElement>("#ios-drawer-close");
@@ -28262,19 +28312,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const targetPid = resolveElementProviderId(btn, provider.id);
       const acc = state.accounts.find((a) => a.providerId === targetPid && a.uuid === uuid);
       if (acc) {
-        await setModal({
-          kind: "rename",
-          account: acc,
-          draft: acc.autoAlias ? "" : acc.alias,
-          proxyDraft: acc.proxyUrl ?? "",
-          proxyRelayModeDraft: acc.proxyViaRelay ? "relay" : acc.proxySkipSystemProxy ? "none" : "system",
-          proxyRelayUrlDraft: acc.proxyRelayUrl ?? "",
-          proxyPoolIdDraft: acc.proxyPoolId ?? "",
-          proxyPoolNodeIdDraft: acc.proxyPoolNodeId ?? "",
-          timezoneDraft: acc.timezone ?? "",
-          cookieDraft: "",
-          lightweightChat: Boolean(acc.lightweightChat),
-        });
+        await openPkAccountEdit(acc);
       }
     });
   });
@@ -31197,6 +31235,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-pk-avatar-choice]").forEach(btn=>btn.addEventListener("click",()=>{
+    if(modal.kind!=="rename"||modal.saving||modal.avatarProcessing)return;
+    const choice=btn.dataset.pkAvatarChoice??"";
+    if(choice&&!avatarDataUrl(choice))return;
+    modal.avatarDraft=choice;
+    iosSheetDirty=true;
+    render();
+  }));
+  document.querySelector("#pk-avatar-upload")?.addEventListener("click",()=>document.querySelector<HTMLInputElement>("#pk-avatar-file")?.click());
+  document.querySelector<HTMLInputElement>("#pk-avatar-file")?.addEventListener("change",async(event)=>{
+    const file=(event.target as HTMLInputElement).files?.[0];
+    const editing=modal;
+    if(!file||editing.kind!=="rename"||editing.saving||editing.avatarProcessing)return;
+    editing.avatarProcessing=true;
+    try {
+      const choice=await prepareAvatar(file);
+      if(modal===editing){editing.avatarDraft=choice;editing.error=undefined;iosSheetDirty=true;}
+    } catch { if(modal===editing)editing.error=t("无法读取头像，请选择受支持的图片（16 MB 以内）。"); }
+    finally { editing.avatarProcessing=false;if(modal===editing)render(); }
+  });
+
   const handleCloseModalClick = async () => {
     if (isModalCloseBlocked(modal)) return;
     await closeCurrentModal();
@@ -31209,7 +31268,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#modal-confirm-btn")?.addEventListener("click", async () => {
     const currentModal = modal;
     if (currentModal.kind === "add" || currentModal.kind === "rename") {
-      if (currentModal.saving) return;
+      if (currentModal.saving || currentModal.avatarProcessing) return;
       const supportsProxy = supportsAccountProxy(state.platform);
       const alias = currentModal.draft.trim();
       const proxyPoolId = supportsProxy ? currentModal.proxyPoolIdDraft.trim() : undefined;
@@ -31306,7 +31365,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
               ? (currentModal.proxyRelayUrlDraft ?? "").trim()
               : ""
             : undefined;
-        saved = currentModal.kind === "add"
+        // Changing only a local avatar must never touch cookies, aliases or
+        // proxy settings in the account-session manager.
+        const old=currentModal.kind==="rename"?currentModal.account:null;
+        const avatarOnly=Boolean(state.platform==="ios"&&old&&currentModal.avatarDraft!==undefined
+          &&alias===(old.autoAlias?"":old.alias)
+          &&currentModal.proxyDraft.trim()===(old.proxyUrl??"")
+          &&currentModal.proxyPoolIdDraft.trim()===(old.proxyPoolId??"")
+          &&currentModal.proxyPoolNodeIdDraft.trim()===(old.proxyPoolNodeId??"")
+          &&currentModal.proxyRelayModeDraft===(old.proxyViaRelay?"relay":old.proxySkipSystemProxy?"none":"system")
+          &&(currentModal.proxyRelayUrlDraft??"").trim()===(old.proxyRelayUrl??"")
+          &&timezone===(old.timezone??"")
+          &&Boolean(currentModal.lightweightChat)===Boolean(old.lightweightChat)&&!rawCookies);
+        saved = avatarOnly ? true : currentModal.kind === "add"
           ? await callCommand("add_account", {
             providerId: currentModal.providerId,
             alias,
@@ -31344,6 +31415,10 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             uuid: currentModal.account.uuid,
             enabled: Boolean(currentModal.lightweightChat),
           });
+        }
+        if(saved&&currentModal.kind==="rename"&&state.platform==="ios"&&currentModal.avatarDraft!==undefined){
+          try { writeAvatar(currentModal.account,currentModal.avatarDraft); }
+          catch { currentModal.error=t("头像保存失败，请检查本机存储空间。");saved=false; }
         }
         if (saved && currentModal.kind === "rename" && rawCookies) {
           saved = await callCommand("import_account_cookies", {

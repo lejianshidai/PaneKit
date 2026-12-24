@@ -15,3 +15,14 @@ assert.match(vc,/override var preferredStatusBarStyle: UIStatusBarStyle[\s\S]*?i
 assert.match(vc,/func viewDidAppear\(_ animated: Bool\)[\s\S]*?applyUiAppearance\(\)/);
 assert.match(manager,/AccountSessionAppearance\.setDark\(theme == "dark"\)/);
 console.log('PASS: native appearance IPC, persisted theme, both loading phases, parked account, and status-bar style wiring. On-device UIKit validation remains required.');
+
+assert.match(vc,/floatingBallDiameter: CGFloat = 46/);
+assert.match(vc,/edgeOffset = diameter \/ 2 \+ floatingBallEdgeInset/);
+assert.match(vc,/config.image = UIImage\(systemName: "ellipsis"/);
+assert.match(vc,/floatingBall.alpha = 1/);
+assert.match(vc,/floatingBall.layer.borderWidth = 1/);
+assert.match(vc,/func applyUiAppearance\(\)[\s\S]*?updateFloatingBallAppearance\(\)/);
+assert.match(vc,/func traitCollectionDidChange[\s\S]*?updateFloatingBallAppearance\(\)/);
+assert.match(manager,/let customAvatar: UIImage\? =/);
+assert.match(manager,/let mark = customAvatar \?\? paneMarks/);
+console.log('PASS: visible full-size floating control and native sidebar custom avatar bridge wiring.');

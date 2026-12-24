@@ -383,7 +383,20 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       let subtitle = row["subtitle"] as? String ?? ""
       cfg.title = label
       if !subtitle.isEmpty { cfg.subtitle = subtitle }
-      let mark = paneMarks[row["provider"] as? String ?? ""]
+      let customAvatar: UIImage? = {
+        guard let value = row["avatar"] as? String, value.count <= 220000,
+              let comma = value.firstIndex(of: ","),
+              ["data:image/png;base64", "data:image/jpeg;base64"].contains(String(value[..<comma])),
+              let bytes = Data(base64Encoded: String(value[value.index(after: comma)...])),
+              let source = UIImage(data: bytes) else { return nil }
+        let bounds = CGRect(x:0,y:0,width:30,height:30)
+        let rendered = UIGraphicsImageRenderer(size:bounds.size).image { _ in
+          UIBezierPath(roundedRect:bounds,cornerRadius:8).addClip()
+          source.draw(in:bounds)
+        }
+        return rendered.withRenderingMode(.alwaysOriginal)
+      }()
+      let mark = customAvatar ?? paneMarks[row["provider"] as? String ?? ""]
       cfg.image = mark ?? UIImage(systemName: row["symbol"] as? String ?? "person.crop.circle", withConfiguration: UIImage.SymbolConfiguration(pointSize:24,weight:.regular))
       cfg.imagePadding = 15
       cfg.titleAlignment = .leading
