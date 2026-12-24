@@ -31,6 +31,11 @@ let language = loadLanguage();
 document.documentElement.lang = language;
 document.title = "PaneKit";
 
+export function hasSavedLanguage(): boolean {
+  try { return isAppLanguage(localStorage.getItem(LANGUAGE_STORAGE_KEY)); }
+  catch { return false; }
+}
+
 export function getLanguage(): AppLanguage {
   return language;
 }

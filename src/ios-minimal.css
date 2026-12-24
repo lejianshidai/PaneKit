@@ -975,3 +975,24 @@
 /* The sheet follows the visible mobile viewport only after intentional editing. */
 :root[data-platform="ios"].ios-kb-open .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) {position:absolute;inset:0;height:100%;}
 :root[data-platform="ios"].ios-kb-open .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card:not(.media-preview-modal-card) {max-height:calc(var(--ios-vv-height,100dvh) - 8px);padding-bottom:12px;scroll-padding-bottom:54px;overscroll-behavior:contain;}
+
+/* First-launch language chooser: system appearance, safe areas and
+   44pt+ targets; never invokes the software keyboard. */
+.pk-language-welcome{
+  width:100%;height:100%;display:flex;overflow-y:auto;overscroll-behavior:contain;
+  padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+  background:var(--ios-bg);color:var(--ios-label);
+}
+.pk-language-card{width:min(100%,390px);margin:auto;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;}
+.pk-language-logo{width:70px;height:70px;object-fit:cover;border-radius:18px;box-shadow:0 4px 16px rgba(0,0,0,.12);}
+.pk-language-brand{font-weight:700;font-size:21px;letter-spacing:-.5px;}
+.pk-language-card h1{font-size:clamp(23px,6.5vw,29px);line-height:1.25;margin:0 0 3px;font-weight:700;overflow-wrap:anywhere;}
+.pk-language-options{width:100%;background:var(--ios-paper);border-radius:17px;overflow:hidden;}
+.pk-language-options button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:54px;padding:12px 16px;color:var(--ios-label);background:transparent;border:0;font:inherit;font-size:17px;text-align:left;}
+.pk-language-options button+button{border-top:1px solid var(--ios-separator);}
+.pk-language-options button[aria-checked="true"]{background:var(--ios-blue-fill);color:var(--ios-blue);font-weight:600;}
+.pk-language-check{visibility:hidden;color:var(--ios-blue);font-weight:700;}
+.pk-language-options button[aria-checked="true"] .pk-language-check{visibility:visible;}
+.pk-language-continue{width:100%;min-height:52px;background:var(--ios-blue);border:0;border-radius:14px;color:#fff;font:inherit;font-size:17px;font-weight:650;margin-top:3px;}
+:root[data-theme="dark"] .pk-language-continue{color:#08121e;}
+.pk-language-card p{font-size:13px;color:var(--ios-secondary);line-height:1.45;margin:0;}

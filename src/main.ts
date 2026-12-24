@@ -6,7 +6,7 @@ const PANEKIT_VERSION = panekitVersionText.trim();
 const PANEKIT_GITHUB_URL = "https://github.com/lejianshidai/PaneKit";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
+import { escapeHtml, getLanguage, hasSavedLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
 
 function localizeProviderName(prov: Pick<ProviderInfo, "name"> | null | undefined): string {
   const raw = prov?.name ?? "";
@@ -59,6 +59,7 @@ import "./styles.css";
 import "./ios-native.css";
 import "./ios-liquid-glass.css";
 import "./ios-minimal.css";
+import { chooseInitialLanguage, languageNativeName } from "./panekit-language-picker";
 import {
   attachLiquidLens,
   animateModalMorphClose,
@@ -16283,6 +16284,7 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
       ${row("group","协作","ios-workspace-collab")}`),
     section("系统设置",`
       ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
+      ${row("globe","界面语言","pk-language-btn",languageNativeName(getLanguage()))}
       ${row("system","应用设置","settings-btn")}
       ${row("sync","版本更新","check-update-btn",updateState.result?.hasUpdate ? tHtml("新版 v{0}",escapeHtml(updateState.result.latestVersion)) : `v${PANEKIT_VERSION}`)}
       ${row("sync","加密同步","sync-btn")}
@@ -19985,8 +19987,9 @@ function syncIosNativeChrome(): void {
 };
 window.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
 window.visualViewport?.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
+let firstLaunchLanguagePending=false;
 function render(): void {
-  if(pkSorting)return;
+  if(pkSorting||firstLaunchLanguagePending)return;
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
   if (imeComposing) {
@@ -25003,6 +25006,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   }
 
+  document.querySelector("#pk-language-btn")?.addEventListener("click", () => {
+    void openSettingsModal("general");
+  });
   document.querySelector("#settings-btn")?.addEventListener("click", () => {
     void openSettingsModal();
   });
@@ -33941,6 +33947,25 @@ async function bootstrap(): Promise<void> {
   syncAndroidDocumentZoom(clampUiZoomPercent(snapshot.settings.uiZoomPercent));
   applyTheme();
   applyAppearance();
+  if(snapshot.platform==="ios"&&!hasSavedLanguage()) {
+    if(snapshot.accounts.length===0) {
+      const root=document.getElementById("app");
+      if(root){
+        firstLaunchLanguagePending=true;
+        // The welcome screen is a valid painted application, not a hung
+        // bootstrap; leave it visible until the user chooses a language.
+        (window as unknown as {__maamAppMounted?:boolean}).__maamAppMounted=true;
+        const picked=chooseInitialLanguage(root,getLanguage());
+        requestAnimationFrame(()=>requestAnimationFrame(()=>void invoke<void>("mark_manager_ui_painted").catch(()=>{})));
+        setLanguage(await picked);
+        firstLaunchLanguagePending=false;
+      }
+    }else{
+      // Existing data without an explicit preference: keep the current
+      // language on upgrades rather than interrupting the saved session.
+      setLanguage(getLanguage());
+    }
+  }
   await withBootTimeout(syncNativeLanguage(), 2000, "syncNativeLanguage").catch(() => {});
   syncViewModeFromSnapshot(snapshot);
   if (snapshot.platform === "ios") { mobileTab = "window"; iosPrimaryTab = "window"; mobileGroupListOpen = true; restoreIosWindow(snapshot); }
