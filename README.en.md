@@ -1,79 +1,88 @@
-<p align="center">
-  <img src="panekit-logo.jpg" width="128" alt="PaneKit Logo" />
-</p>
+<p align="center"><img src="panekit-logo.jpg" width="128" alt="PaneKit Logo" /></p>
 
 <h1 align="center">PaneKit</h1>
 
-<p align="center"><a href="README.md">简体中文</a> · <strong>English</strong></p>
-
-<p align="center"><strong>One window. Your AI workspaces, organized.</strong></p>
-<p align="center">Multi-account AI management · Isolated sign-in sessions · Native iOS window experience</p>
-<p align="center"><img alt="Version" src="https://img.shields.io/badge/PaneKit-V2.7-4c76ad"> <img alt="Platform" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
-
-<p align="center"><a href="https://github.com/lejianshidai/PaneKit/releases">View releases and download IPA</a></p>
+<p align="center"><a href="README.md">简体中文</a> | <strong>English</strong> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a></p>
+<p align="center"><strong>One window for your AI workspaces.</strong></p>
+<p align="center">Multi-account management · Separate sign-in sessions · Native iOS window experience</p>
+<p align="center"><img alt="Version" src="https://img.shields.io/badge/PaneKit-V2.8.8-4c76ad"> <img alt="Platform" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
 
 ## Why PaneKit?
 
-Switching between multiple AI platforms and your own accounts can interrupt your work with repeated sign-ins, sign-outs, and page reloads. PaneKit gives each account its own workspace and makes switching, organizing, and backing up accounts feel natural on iOS.
+Switching among multiple AI services or multiple accounts you own often interrupts your work. PaneKit separates account workspaces and brings their management, switching, backup and collaboration together in a mobile iOS interface.
 
-## Highlights
+## Key features
 
 | Feature | Experience |
 | --- | --- |
-| **Isolated account windows** | Each account maintains its own website data and session using iOS WKWebView, so switching accounts does not require repeated sign-outs. |
-| **Swipe to switch** | Open the unified account switcher from the side of a window, filter by platform, and tap an account to enter its workspace. |
-| **Full-screen workspace** | Work directly in a native web window without a permanent top toolbar. A floating control provides refresh and back actions. |
-| **Native Liquid Glass** | System-material glass controls, sidebar, and window transitions adapt to light and dark appearance, with fallback styling on older systems. |
-| **Organize your accounts** | Group by platform and long-press to reorder. Account lists and the switcher share the same ordering. |
-| **Encrypted account backup and batch restore** | Export all accounts to a password-protected .maam file and restore them in batches after reinstalling. Existing account IDs are skipped rather than overwritten. |
-| **Focused workspace** | Accounts, Windows, and Settings have dedicated entry points. Quota details live on a separate dashboard. |
-| **Multi-AI collaboration** | Retains upstream chat, collaboration, usage checks, proxy configuration, sync, and shortcuts. Availability depends on each service. |
+| **Separate account sessions** | Independent WKWebView website-data stores keep supported accounts signed in without repeatedly signing out to switch. |
+| **Interactive account switching** | Swipe from the right edge and drag the switcher with your finger; filter accounts by platform and select your workspace. |
+| **Full-screen workspaces** | Websites open directly without a permanent top toolbar. A floating control provides Back, Reload and Switch. |
+| **Native Liquid Glass** | System material on supported UIKit versions, light/dark appearance and compatible rendering on older systems. |
+| **Account customization** | Choose an avatar or upload your own, reorder by dragging, and use consistent display order in the switcher. |
+| **Encrypted backup and restore** | Export and import account backups with a passphrase; account identifiers are used to skip duplicates. |
+| **Usage dashboard** | Inspect quotas and refresh supported accounts; keep usage details out of everyday screens. |
+| **Multi-AI collaboration** | Group chats, parallel/other collaboration modes, templates and external API/CLI integrations where supported. |
+| **Four interface languages** | Simplified Chinese, English, Japanese, Korean; choose on first launch or in Settings. |
 
-## Supported services
+## Real iPhone screenshots
 
-Includes integrations for Muse, Hark, Cue, Doubao (Xiaodou), ChatGPT / Dot, Gemini, custom websites, OpenAI-compatible APIs, and CLI agents. Use accounts you are authorized to access. Sign-in and quota features depend on each provider's policies and capabilities. PaneKit does not supply third-party accounts, memberships, or additional usage allowances.
+Actual device screenshots from V2.8.8 (English UI; account display information has been sanitized).
 
-## Get started
+| Accounts | Swipe-to-switch | Usage dashboard |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/panekit-ios/accounts.png" width="242" alt="Account management" /> | <img src="docs/screenshots/panekit-ios/switch-accounts.jpg" width="242" alt="Account switcher" /> | <img src="docs/screenshots/panekit-ios/usage-dashboard.png" width="242" alt="Usage dashboard" /> |
+| Add account | Full-screen window | Window quick controls |
+| <img src="docs/screenshots/panekit-ios/add-account.png" width="242" alt="Add account" /> | <img src="docs/screenshots/panekit-ios/window.png" width="242" alt="Full-screen window" /> | <img src="docs/screenshots/panekit-ios/window-controls.png" width="242" alt="Expanded floating window controls" /> |
+| Multi-AI group chat | Settings | — |
+| <img src="docs/screenshots/panekit-ios/group-chat.png" width="242" alt="Parallel multi-AI collaboration" /> | <img src="docs/screenshots/panekit-ios/settings.png" width="242" alt="Settings" /> | |
+### Four interface languages
 
-1. Open **Accounts**, choose a platform, add your own account, and sign in.
-2. Open **Windows** to use the account directly. Swipe to reveal the account switcher, filter by platform, and tap to switch.
-3. Long-press account cards to reorder. Go to **Settings → Account backup**, choose a backup password of at least eight characters, export your accounts, and store the backup outside the app (for example, in iCloud Drive).
+Choose Simplified Chinese, English, Japanese or Korean at first launch, or change the language anytime in Settings. These actual iPhone screenshots show the same Settings page in all four languages.
 
-> Backups may contain sensitive sign-in information. Protect both the password and file, and only import trusted backups. Never upload real accounts, cookies, tokens, or backup files to GitHub. Some sessions may require signing in again because of expiration or provider security policies.
+| 简体中文 | English | 日本語 | 한국어 |
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/panekit-ios/settings-zh.png" width="180" alt="Simplified Chinese settings" /> | <img src="docs/screenshots/panekit-ios/settings.png" width="180" alt="English settings" /> | <img src="docs/screenshots/panekit-ios/settings-ja.png" width="180" alt="Japanese settings" /> | <img src="docs/screenshots/panekit-ios/settings-ko.png" width="180" alt="Korean settings" /> |
+
+## Supported accounts and services
+
+The enabled iOS provider chooser includes Muse, Hark, Cue, Xiaodou, Dot and Perplexity. Perplexity is supported as an isolated web account; its quota is not included in the dashboard yet. Custom websites and OpenAI-compatible APIs/CLI members are also available where supported. Third-party service policies determine sign-in and quota functionality. PaneKit does not supply additional accounts, memberships, or usage quota.
+
+## Getting started
+
+1. On **Accounts**, tap **+**, select a provider and sign into an account you are authorized to use.
+2. Open **Window**, then swipe from the right edge to switch accounts.
+3. Customize account avatars or long-press to reorder. Open **Settings → Account backup** to export an encrypted backup and store it securely outside the app.
+
+> Backups may contain sensitive sign-in data. Protect the passphrase and file; never upload actual credentials, Cookies, tokens or backups to GitHub. Some providers may require re-authentication.
 
 ## Installation and compatibility
 
-- Current project release: **PaneKit V2.7** (iOS-focused edition).
-- Package: `PaneKit-V2.7-Unsigned.ipa`, iPhone ARM64, deployment target iOS 16 or later. Native glass effects require the corresponding UIKit APIs.
-- The IPA is unsigned. Install it using your own legitimate signing method. This is not an App Store release.
-- The build and package integrity have been verified; not every device and third-party platform has been tested.
+- Current version: **V2.8.8**. Check [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases) for published packages.
+- iPhone ARM64, deployment target iOS 16 or later. Native glass and certain persistent account-storage features require the corresponding supported iOS version.
+- The IPA is unsigned and requires your own legitimate signing method. It is not an App Store release.
+- The IPA has passed build and integrity checks. Individual provider flows and device-specific behavior may still require testing.
 
-## What's new in V2.7
+## V2.8.8 highlights
 
-- Account management and the switcher now have platform categories and synchronized ordering.
-- Window-switch loading and glass transitions reduce white flashes.
-- Long-press to reorder accounts, synchronized with the switcher.
-- Dedicated encrypted account backup with batch restore.
-- Streamlined settings, quota dashboard, and common tools.
+- Four interface languages, first-launch language selection and a Settings shortcut.
+- Interactive account switcher with drag, snap and cancel.
+- Six enabled providers, custom avatars, and clearer usage and backup pages.
+- Improved mobile browser interaction, takeover toolbar layout, keyboard and small-screen form fitting.
+- In-app release notes and update checking. Download an available IPA, back up accounts, then overlay-install using the same signing identity and bundle identifier; unsigned IPA silent installation is not supported.
 
 ## Development and build
 
-PaneKit uses Tauri, TypeScript, Rust, Swift, UIKit, and WebKit. This repository includes the complete source with V2.7 changes. The manual GitHub Actions workflow uses macOS, Xcode 26.2, Node.js 22, and Rust stable. The build script, `scripts/build-ios-ipa.sh`, produces an unsigned iOS ARM64 IPA and verifies the package and SHA-256 checksum.
+PaneKit is based on Tauri, TypeScript, Rust and Swift/UIKit/WebKit. `scripts/build-ios-ipa.sh` builds an unsigned ARM64 iOS IPA using macOS, Xcode, Node.js and Rust. Verify bundle metadata and SHA-256 before delivery.
 
-See the [upstream project](https://github.com/ldjx7/multi-agent-account-manager). PaneKit builds on upstream commit [c34fa71](https://github.com/ldjx7/multi-agent-account-manager/commit/c34fa71f1afbf6fddc6d0edad078e15e9cf360df).
+See the [upstream project](https://github.com/ldjx7/multi-agent-account-manager) and its pinned [source commit](https://github.com/ldjx7/multi-agent-account-manager/commit/c34fa71f1afbf6fddc6d0edad078e15e9cf360df).
 
 ## Privacy and security
 
-Account isolation does not provide anonymity or bypass third-party service restrictions. Accounts, authentication, and quotas are still governed by the relevant providers. Do not use the app to circumvent service rules. Never commit passwords, cookies, API keys, or backup passwords to the repository.
+Session separation is not anonymity and does not bypass third-party platform restrictions. Only use accounts authorized for your access. Do not commit credentials, Cookies, API keys or backup secrets.
 
-## Original author and credits
+## Original author, license and credits
 
-PaneKit **is a modified edition of [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager), an open-source GitHub project by [ldjx7](https://github.com/ldjx7)**. PaneKit independently improves the iOS mobile interface, window interactions, and account management experience.
+**PaneKit is an independent iOS adaptation of the GitHub open-source project [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager) by its original author [ldjx7](https://github.com/ldjx7).** Thanks to the original author and all upstream contributors. The Apache-2.0 license, copyright notices and original attribution are preserved. Third-party service names and trademarks belong to their respective owners; PaneKit is not their official client.
 
-Many thanks to the original author and all upstream contributors for their excellent open-source foundation. PaneKit retains the upstream Apache-2.0 license, copyright notices, and authorship attribution.
-
-- Original author: [github.com/ldjx7](https://github.com/ldjx7)
-- Upstream repository: [ldjx7/multi-agent-account-manager](https://github.com/ldjx7/multi-agent-account-manager)
-- License: [Apache License 2.0](LICENSE)
-
-Third-party names and trademarks belong to their respective owners. PaneKit is not an official client of those services.
+[Apache-2.0 License](LICENSE)

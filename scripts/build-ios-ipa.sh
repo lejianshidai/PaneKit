@@ -28,14 +28,14 @@ fi
 mkdir -p "$LIB_DST_DIR"
 cp -f "$LIB_SRC" "$LIB_DST_DIR/libapp.a"
 
-python3 - "$ROOT_DIR/src-tauri/gen/apple/project.yml" "$ROOT_DIR/src-tauri/tauri.conf.json" <<'PY'
+python3 - "$ROOT_DIR/src-tauri/gen/apple/project.yml" "$ROOT_DIR/panekit-version.txt" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
 path = pathlib.Path(sys.argv[1])
-app_version = json.loads(pathlib.Path(sys.argv[2]).read_text(encoding="utf-8"))["version"]
+app_version = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8").strip()
 text = path.read_text(encoding="utf-8")
 orig = text
 
@@ -211,7 +211,24 @@ if ! plutil -p "$APP_PATH/Info.plist" | grep -q "CFBundleIcons"; then
   exit 1
 fi
 
+PANEKIT_VERSION="$(tr -d '\r\n' < "$ROOT_DIR/panekit-version.txt")"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $PANEKIT_VERSION" "$APP_PATH/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $PANEKIT_VERSION" "$APP_PATH/Info.plist"
 /usr/libexec/PlistBuddy -c 'Set :CFBundleDisplayName PaneKit' "$APP_PATH/Info.plist" || /usr/libexec/PlistBuddy -c 'Add :CFBundleDisplayName string PaneKit' "$APP_PATH/Info.plist"
+# Localize OS permission prompts in the app's bundle.
+for locale in zh-Hans en ja ko; do
+  src="$ROOT_DIR/src-tauri/ios-localizations/$locale.lproj/InfoPlist.strings"
+  plutil -lint "$src"
+  mkdir -p "$APP_PATH/$locale.lproj"
+  cp -f "$src" "$APP_PATH/$locale.lproj/InfoPlist.strings"
+done
+/usr/libexec/PlistBuddy -c 'Delete :CFBundleLocalizations' "$APP_PATH/Info.plist" 2>/dev/null || true
+/usr/libexec/PlistBuddy -c 'Add :CFBundleLocalizations array' "$APP_PATH/Info.plist"
+index=0
+for locale in zh-Hans en ja ko; do
+  /usr/libexec/PlistBuddy -c "Add :CFBundleLocalizations:$index string $locale" "$APP_PATH/Info.plist"
+  index=$((index+1))
+done
 cp -f "$ROOT_DIR/LICENSE" "$APP_PATH/OPEN_SOURCE_LICENSE.txt"
 cat > "$APP_PATH/OPEN_SOURCE_NOTICE.txt" <<'NOTICE'
 PaneKit is an independently modified build of multi-agent-account-manager.

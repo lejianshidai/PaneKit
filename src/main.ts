@@ -1,7 +1,12 @@
+import { museRemainingYi } from "./panekit-muse-quota";
 /// <reference types="vite/client" />
+import panekitVersionText from "../panekit-version.txt?raw";
+import { avatarDataUrl, readAvatar, writeAvatar, prepareAvatar, museAvatarPresets } from "./panekit-account-avatar";
+const PANEKIT_VERSION = panekitVersionText.trim();
+const PANEKIT_GITHUB_URL = "https://github.com/lejianshidai/PaneKit";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { escapeHtml, getLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
+import { escapeHtml, getLanguage, hasSavedLanguage, setLanguage, t, tBackend, tHtml } from "./i18n";
 
 function localizeProviderName(prov: Pick<ProviderInfo, "name"> | null | undefined): string {
   const raw = prov?.name ?? "";
@@ -15,7 +20,7 @@ function localizeProviderShortName(prov: Pick<ProviderInfo, "shortName"> | null 
 
 function localizeAccountAlias(alias: string | null | undefined): string {
   const clean = (alias ?? "").trim();
-  return clean === "已登录账号" ? t("已登录账号") : (alias ?? "");
+  return clean === "已登录账号" || clean === "待登录账号" ? t(clean) : (alias ?? "");
 }
 
 function trackFeature(feature: string): void {
@@ -54,6 +59,8 @@ import "./styles.css";
 import "./ios-native.css";
 import "./ios-liquid-glass.css";
 import "./ios-minimal.css";
+import { chooseInitialLanguage, languageNativeName } from "./panekit-language-picker";
+import { attachDrawerEdge, attachDrawerClose } from "./panekit-drawer-gesture";
 import {
   attachLiquidLens,
   animateModalMorphClose,
@@ -316,6 +323,8 @@ type AccountDraft = {
   proxyTestResult?: ProxyTestResult | null;
   confirmClear?: boolean;
   lightweightChat?: boolean;
+  avatarDraft?: string;
+  avatarProcessing?: boolean;
 };
 
 const TIMEZONE_PRESETS: Array<{ label: string; value: string }> = [
@@ -555,6 +564,7 @@ type ModalMode =
       orderDraft: string[];
       hiddenDraft: string[];
     }
+  | { kind: "group-actions"; group: GroupChatRecord }
   | { kind: "delete-group"; group: GroupChatRecord }
   | { kind: "notes-mobile"; query: string }
   | {
@@ -791,6 +801,8 @@ type ModalMode =
       providerFilter: string;
       statusFilter: "all" | "alerts" | "available";
       refreshingAll?: boolean;
+      refreshMessage?: string;
+      refreshFailedKeys?: string[];
     }
   | {
       kind: "muse-network";
@@ -2077,6 +2089,7 @@ type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   grok: { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzE2MTgxZSIvPjxwYXRoIGQ9Ik0yMSA4QTkuNSA5LjUgMCAxIDAgMjUgMTRNMTEgMjFMMjYgNk0xNiAxNmg5IiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg==", fullBleed: true },
   instinct: { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzUzNDRiNiIvPjxwYXRoIGQ9Ik02IDE3aDRsMy04IDUgMTQgMy04aDUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMi40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L3N2Zz4K", fullBleed: true },
+  perplexity: { src: "/logos/perplexity.svg", fullBleed: true },
   muse: { src: "/logos/muse.png", fullBleed: true },
   hark: { src: "/logos/hark.svg", fullBleed: false, monoDark: true },
   cue: { src: "/logos/cue.png", fullBleed: true },
@@ -2471,7 +2484,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
     const presence = resolveAccountPresence(state, acc);
     const cookieInfo = formatCookieExpiry(acc);
 
-    if (prov.isCustom) {
+    if (prov.isCustom || acc.providerId === "perplexity") {
       if (pageError) {
         items.push({
           acc,
@@ -3635,6 +3648,7 @@ function computeDesktopSplitLayout(): {
   return { effectiveListVisible, rightExtra, maxAllowed, minPaneW, splitWidth };
 }
 let groupTargetPopoverOpen = false;
+let iosGroupWorkflowOpen = false;
 const groupTaskSummaryExpanded: Record<string, boolean> = {};
 let groupStoppingId = "";
 type DesktopChatSortMode = "manual" | "recent";
@@ -3998,6 +4012,7 @@ let modalOverlayScrollTop = 0;
 let groupMemberPickerScrollTop = 0;
 let modalCardScrollTop = 0;
 let lastRenderedModalKind: ModalMode["kind"] = "none";
+let iosSheetDirty = false;
 let modalInnerScrollTops: Record<string, number> = {};
 const MODAL_INNER_SCROLL_SELECTORS = [
   ".group-member-picker",
@@ -4008,6 +4023,7 @@ const MODAL_INNER_SCROLL_SELECTORS = [
   ".note-preview-box",
   ".group-knowledge-body",
   ".settings-tab-body",
+  ".pk-quota-scroll",
   ".welfare-modal-scroll",
 ];
 
@@ -4197,6 +4213,9 @@ function resolveAccountPresence(
   resetText: string;
 } {
   const pageError = findAccountPageError(state, acc);
+  if (acc.providerId === "perplexity") {
+    return { state: pageError ? "offline" : "unknown", label: pageError ? t("异常") : t("网页登录"), resetText: "" };
+  }
   if (isCustomProviderId(acc.providerId)) {
     if (pageError) {
       return {
@@ -5703,7 +5722,7 @@ function renderTurnstileBlock(slot: TurnstileSlot, action: TurnstileAction): str
   if (!isTurnstileRequiredForSlot(slot)) return "";
   const st = turnstileState[slot];
   const cfg = st.config!;
-  const lang = getLanguage() === "en" ? "en" : "zh-CN";
+  const lang = getLanguage();
   const theme = effectiveTheme() === "dark" ? "dark" : "light";
   const params = new URLSearchParams({
     action,
@@ -8103,7 +8122,7 @@ function findAccountPageError(
 
 function isAccountGroupEligible(state: ManagerSnapshot, acc: AccountRecord): boolean {
   const provider = state.providers.find((p) => p.id === acc.providerId);
-  if (!provider || !provider.enabled) return false;
+  if (!provider || !provider.enabled || acc.providerId === "perplexity") return false;
   if (acc.authState !== "authenticated") return false;
   if (typeof acc.cookieExpiresAtMs === "number" && acc.cookieExpiresAtMs <= Date.now()) {
     return false;
@@ -9826,6 +9845,14 @@ async function setModal(
     cueDirectSending = false;
   }
   if (next.kind !== prevKind) {
+    // On iPhone a new sheet must be visible before the user chooses to type.
+    // Blur an underlying search/form input on a sheet transition so render()
+    // cannot restore its keyboard over the newly opened sheet.
+    if(snapshot?.platform==="ios"){
+      const focused=document.activeElement;
+      if(focused instanceof HTMLElement&&focused.matches("input,textarea,[contenteditable=true]"))focused.blur();
+    }
+    iosSheetDirty = false;
     if (prevKind === "settings" && modal.kind === "settings" && next.kind !== "settings") {
       imQrPollSeq += 1;
       stopImStatusPolling();
@@ -9895,21 +9922,24 @@ async function setModal(
   } else {
     render();
   }
-  if (next.kind === "add" || next.kind === "rename") {
+  // Desktop retains keyboard-first shortcuts. Mobile form sheets are browse-first:
+  // the user taps the actual field to open the software keyboard.
+  const allowSheetAutofocus = snapshot?.platform !== "ios";
+  if (allowSheetAutofocus && (next.kind === "add" || next.kind === "rename")) {
     const input = document.querySelector<HTMLInputElement>("#modal-alias-input");
     if (input) {
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group") {
+  } else if (allowSheetAutofocus && next.kind === "group") {
     const input = document.querySelector<HTMLInputElement>("#modal-group-name-input");
     if (input) {
       input.focus();
       input.select();
     }
-  } else if (next.kind === "group-knowledge") {
+  } else if (allowSheetAutofocus && next.kind === "group-knowledge") {
     document.querySelector<HTMLTextAreaElement>("#modal-group-context-input")?.focus();
-  } else if (next.kind === "settings" && snapshot?.platform !== "windows") {
+  } else if (allowSheetAutofocus && next.kind === "settings" && snapshot?.platform !== "windows") {
     document.querySelector<HTMLInputElement>("#modal-shortcut-input")?.focus();
   } else if (next.kind === "remove" || next.kind === "delete-group") {
     document.querySelector<HTMLButtonElement>("#modal-confirm-btn")?.focus();
@@ -10032,11 +10062,12 @@ function currentProvider(state: ManagerSnapshot): ProviderInfo {
 
 function renderUpdateModal(): string {
   const res = updateState.result;
-  const curVer = res ? res.currentVersion : "...";
+  const ios = snapshot?.platform === "ios";
+  const curVer = res ? res.currentVersion : ios ? PANEKIT_VERSION : "...";
   const hasUpdate = Boolean(res?.hasUpdate);
   const title = hasUpdate
     ? t("发现新版本 v{0}", escapeHtml(res!.latestVersion))
-    : t("检查更新");
+    : t(ios ? "版本更新" : "检查更新");
 
   const versionRow = res
     ? `
@@ -10051,7 +10082,7 @@ function renderUpdateModal(): string {
         ${res.size ? `<span class="update-size-label">${escapeHtml(formatBytes(res.size))}</span>` : ""}
       </div>
     `
-    : `<div class="modal-desc">${tHtml("正在连接 GitHub Releases 检查版本信息...")}</div>`;
+    : `${ios ? `<div class="update-version-row"><span class="update-version-pill">${tHtml("当前 v{0}", escapeHtml(curVer))}</span></div>` : ""}<div class="modal-desc">${tHtml(updateState.error ? "检查失败，请重试" : "正在连接 GitHub Releases 检查版本信息...")}</div>`;
 
   let bodyHtml = "";
   if (res?.forceUpdateRequired && res.minSupportedVersion) {
@@ -10093,13 +10124,19 @@ function renderUpdateModal(): string {
   } else if (res) {
     const noteText = res.releaseNotes.trim();
     if (hasUpdate) {
-      bodyHtml += `<div class="update-notes">${escapeHtml(noteText || t("包含稳定性改进与问题修复。"))}</div>`;
+      bodyHtml += `<div class="update-notes">${ios ? `<strong>${tHtml("新版更新内容")}</strong><br>` : ""}${escapeHtml(noteText || t("包含稳定性改进与问题修复。"))}</div>`;
       if (!res.downloadUrl) {
         bodyHtml += `<div class="modal-desc">${tHtml("当前发布尚未包含本平台自动安装包，请点击「发布页」手动下载。")}</div>`;
       }
     } else {
       bodyHtml += `<div class="modal-desc">${escapeHtml(noteText || t("当前已是最新版本。"))}</div>`;
     }
+  }
+
+  if (ios) {
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面", "iOS 表单只在主动点击输入框后打开键盘"];
+    bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
+    bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
 
   const prog = updateState.progress;
@@ -10145,7 +10182,7 @@ function renderUpdateModal(): string {
           : updateState.outcomeStatus === "needs_permission"
             ? t("已授权，继续安装")
             : snapshot?.platform === "ios"
-              ? t("前往下载 IPA")
+              ? t("下载更新 IPA")
               : t("立即下载并更新")
       }</button>`
     : `<button id="update-recheck-btn" class="btn primary" type="button" ${disablePrimary ? "disabled" : ""}>${
@@ -10376,7 +10413,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     };
 
     const pickLocalizedText = (primary: string, en?: string): string =>
-      getLanguage() === "en" && en && en.trim() ? en.trim() : primary;
+      getLanguage() !== "zh-CN" && en && en.trim() ? en.trim() : primary;
     const revealedSet = new Set(wfModal.revealedWinIds ?? []);
 
     const renderWinCard = (w: LotteryWinItem, isCurrent: boolean) => {
@@ -10815,22 +10852,22 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     if (modal.quickBackup) {
       const disabled = busyAny ? "disabled" : "";
       const selected = Boolean(modal.fileImportJsonDraft);
-      return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true" aria-label="账号备份">
+      return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true" aria-label="${tHtml("账号备份")}">
         <div class="modal-card sync-modal-card pk-backup">
-          <div class="settings-mobile-head"><div class="modal-title">账号备份</div>
-            <button id="sync-close-x-btn" type="button" class="ghost-icon-btn modal-close-x" aria-label="关闭" ${disabled}>${ICON_WIN_CLOSE}</button></div>
-          <section><strong>备份全部账号 · ${state.accounts.length}</strong>
-            <p>包含可读取的登录信息。请记好口令，并把文件另存到 iCloud 云盘。</p>
-            <input class="modal-input" id="sync-file-export-pass" type="password" maxlength="128" autocomplete="new-password" aria-label="设置备份口令" placeholder="设置备份口令，至少 8 位" value="${escapeHtml(modal.fileExportPassDraft)}" ${disabled}>
-            <button type="button" class="btn primary" id="sync-file-export-btn" ${disabled} ${state.accounts.length?"":"disabled"}>${modal.fileExportBusy?"正在加密…":"导出全部账号"}</button>
-            ${exportRes?`<p role="status">已备份 ${exportRes.accountCount} 个账号，其中 ${exportRes.cookieAccountCount} 个含 Cookie。本机副本在「文件 → 我的 iPhone → PaneKit → Downloads」。请确认已另存到 App 外。</p>`:""}
+          <div class="settings-mobile-head"><div class="modal-title">${tHtml("账号备份")}</div>
+            <button id="sync-close-x-btn" type="button" class="ghost-icon-btn modal-close-x" aria-label="${tHtml("关闭")}" ${disabled}>${ICON_WIN_CLOSE}</button></div>
+          <section><strong>${tHtml("备份全部账号 · {0}",state.accounts.length)}</strong>
+            <p>${tHtml("包含可读取的登录信息。请记好口令，并把文件另存到 iCloud 云盘。")}</p>
+            <input class="modal-input" id="sync-file-export-pass" type="password" maxlength="128" autocomplete="new-password" aria-label="${tHtml("设置备份口令")}" placeholder="${tHtml("设置备份口令，至少 8 位")}" value="${escapeHtml(modal.fileExportPassDraft)}" ${disabled}>
+            <button type="button" class="btn primary" id="sync-file-export-btn" ${disabled} ${state.accounts.length?"":"disabled"}>${tHtml(modal.fileExportBusy?"正在加密…":"导出全部账号")}</button>
+            ${exportRes?`<p role="status">${tHtml("已备份 {0} 个账号，其中 {1} 个含 Cookie。本机副本在「文件 → 我的 iPhone → PaneKit → Downloads」。请确认已另存到 App 外。",exportRes.accountCount,exportRes.cookieAccountCount)}</p>`:""}
           </section>
-          <section><strong>从备份恢复</strong>
-            <p>仅添加新账号，已有账号按标识跳过。部分平台需要重新登录。仅导入自己的可信备份。</p>
-            <label class="pk-file">${escapeHtml(modal.fileImportFileName||"选择 .maam 备份文件")}<input type="file" id="sync-file-picker" aria-label="选择备份文件" ${disabled}></label>
-            ${selected?`<input class="modal-input" type="password" id="sync-file-import-pass" aria-label="备份口令" placeholder="输入原备份口令" autocomplete="off" maxlength="128" value="${escapeHtml(modal.fileImportPassDraft)}" ${disabled}>
-            <button type="button" id="sync-file-import-btn" class="btn primary" ${disabled}>${modal.fileImportBusy?"正在恢复…":"批量导入账号"}</button>`:""}
-            ${summary?`<p role="status">已新增 ${summary.addedAccounts} 个账号，写入 ${summary.importedCookieAccounts} 个登录态，跳过 ${summary.skippedCookieAccounts} 个登录态。请分别确认登录状态。</p>`:""}
+          <section><strong>${tHtml("从备份恢复")}</strong>
+            <p>${tHtml("仅添加新账号，已有账号按标识跳过。部分平台需要重新登录。仅导入自己的可信备份。")}</p>
+            <label class="pk-file">${escapeHtml(modal.fileImportFileName||t("选择 .maam 备份文件"))}<input type="file" id="sync-file-picker" aria-label="${tHtml("选择备份文件")}" ${disabled}></label>
+            ${selected?`<input class="modal-input" type="password" id="sync-file-import-pass" aria-label="${tHtml("备份口令")}" placeholder="${tHtml("输入原备份口令")}" autocomplete="off" maxlength="128" value="${escapeHtml(modal.fileImportPassDraft)}" ${disabled}>
+            <button type="button" id="sync-file-import-btn" class="btn primary" ${disabled}>${tHtml(modal.fileImportBusy?"正在恢复…":"批量导入账号")}</button>`:""}
+            ${summary?`<p role="status">${tHtml("已新增 {0} 个账号，写入 {1} 个登录态，跳过 {2} 个登录态。请分别确认登录状态。",summary.addedAccounts,summary.importedCookieAccounts,summary.skippedCookieAccounts)}</p>`:""}
           </section>
           ${modal.error?`<div id="modal-error-box" class="update-error-box" role="alert">${escapeHtml(tBackend(modal.error))}</div>`:""}
         </div></div>`;
@@ -11410,6 +11447,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         <select id="modal-language-select" class="modal-input setting-select">
           <option value="zh-CN" lang="zh-CN" ${getLanguage() === "zh-CN" ? "selected" : ""}>简体中文</option>
           <option value="en" lang="en" ${getLanguage() === "en" ? "selected" : ""}>English</option>
+          <option value="ja" lang="ja" ${getLanguage() === "ja" ? "selected" : ""}>日本語</option>
+          <option value="ko" lang="ko" ${getLanguage() === "ko" ? "selected" : ""}>한국어</option>
         </select>
       </label>
       <div class="appearance-section">
@@ -12555,8 +12594,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const title = creating
       ? t("新增 {0} 账号", escapeHtml(localizeProviderShortName(targetProvider)))
       : t("账号设置");
+    const webOnly = targetProviderId === "perplexity" || (modal.kind === "rename" && modal.account.providerId === "perplexity");
     const aliasPlaceholder = creating
-      ? t("备注名称（留空则自动获取登录邮箱）")
+      ? webOnly ? t("备注名称（选填）") : t("备注名称（留空则自动获取登录邮箱）")
       : t("备注名称（留空保留原备注）");
     const testRes = modal.proxyTestResult;
     const proxyRotating = Boolean(modal.proxyRotating);
@@ -12568,7 +12608,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       : null;
     const cookieInfo = currentAcc ? formatCookieExpiry(currentAcc) : null;
     const accountModal = modal;
-    const isBatch = hasProExtensions() && creating && Boolean(accountModal.batchMode);
+    const isBatch = !webOnly && hasProExtensions() && creating && Boolean(accountModal.batchMode);
     const batchItems = isBatch
       ? parseBatchCookieItems(accountModal.batchTextDraft ?? "", accountModal.batchFiles ?? [])
       : [];
@@ -12597,12 +12637,14 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card pk-account-sheet">
           <div class="modal-title">${title}</div>
-          ${creating && hasProExtensions() ? `
+          ${creating && webOnly ? `<p class="modal-hint">${tHtml("在独立窗口内使用 Perplexity 官网邮箱登录；登录与对话数据按账号隔离。暂不支持 Google 授权、额度检测和群聊。")}</p>` : ""}
+          ${creating && !webOnly && hasProExtensions() ? `
             <div class="settings-tabs" role="tablist" style="margin-bottom:10px;">
               <button class="settings-tab-btn${!isBatch ? " active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
               <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
             </div>
           ` : ""}
+          ${platform==="ios"&&!isBatch?renderPkAvatarPicker(currentAcc??{providerId:targetProvider.id,alias:modal.draft||localizeProviderShortName(targetProvider)},currentAcc?(state.providers.find(p=>p.id===currentAcc.providerId)??provider):targetProvider,accountModal.avatarDraft??(currentAcc?readAvatar(currentAcc):""),saving||Boolean(accountModal.avatarProcessing)):""}
           ${!isBatch ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
           ${platform==="ios"&&supportsProxy?`<details class="pk-disclosure" id="pk-network" ${!!selectedPool||!!modal.proxyDraft||proxyTesting||modal.error||document.querySelector("#pk-network[open]")?"open":""}><summary>${tHtml("网络与代理")}</summary>`:""}
           ${supportsProxy ? `
@@ -12715,7 +12757,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </label>
           ` : ""}
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
-          ${isBatch ? `
+          ${webOnly ? "" : isBatch ? `
             <div class="cookie-import-section">
               <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                 <label class="modal-desc" for="modal-batch-cookie-input" style="margin:0;">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
@@ -13597,15 +13639,17 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         `
         : "";
 
+    const iosForm = state.platform === "ios";
+    const field = (id: string, label: string, content: string, hint = "") => iosForm ? `<div class="pk-ext-field"><label for="${id}">${tHtml(label)}</label>${content}${hint ? `<small>${tHtml(hint)}</small>` : ""}</div>` : content;
     const fieldsHtml =
       eModal.formKind === "openai_api"
         ? `
-          <input id="ext-agent-url-input" class="modal-input" maxlength="260" placeholder="${tHtml("Base URL（例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1）")}" value="${escapeHtml(eModal.baseUrlDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-key-input" class="modal-input" maxlength="512" type="password" placeholder="${tHtml("API Key（本机 Ollama 可留空）")}" value="${escapeHtml(eModal.apiKeyDraft)}" ${saving ? "disabled" : ""} />
-          <div class="ext-model-row">
-            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${tHtml("模型名称（例如 gpt-4o / deepseek-chat / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
+          ${field("ext-agent-url-input","接口地址",`<input id="ext-agent-url-input" class="modal-input" maxlength="260" placeholder="${iosForm ? "https://api.example.com/v1" : tHtml("Base URL（例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1）")}" value="${escapeHtml(eModal.baseUrlDraft)}" ${saving ? "disabled" : ""} />`)}
+          ${field("ext-agent-key-input","API Key",`<input id="ext-agent-key-input" class="modal-input" maxlength="512" type="password" placeholder="${iosForm ? tHtml("输入密钥") : tHtml("API Key（本机 Ollama 可留空）")}" value="${escapeHtml(eModal.apiKeyDraft)}" ${saving ? "disabled" : ""} />`, "本机 Ollama 可留空")}
+          ${field("ext-agent-model-input","模型名称",`<div class="ext-model-row">
+            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${iosForm ? "gpt-4o" : tHtml("模型名称（例如 gpt-4o / deepseek-chat / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
             <button id="ext-agent-fetch-models-btn" class="mini-btn" type="button" ${saving || fetchingModels ? "disabled" : ""}>${fetchingModels ? t("拉取中...") : t("拉取模型")}</button>
-          </div>
+          </div>`)}
           ${modelOptionsHtml}
           <div class="ext-caps-row">
             <label class="modal-check-row ext-cap-check">
@@ -13621,14 +13665,14 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
         `
         : `
-          <input id="ext-agent-cmd-input" class="modal-input" maxlength="260" placeholder="${tHtml("CLI 命令（例如 claude / codex / gemini）")}" value="${escapeHtml(eModal.commandDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-args-input" class="modal-input" maxlength="400" placeholder="${tHtml("命令参数，空格分隔（例如 -p 或 exec {prompt}；无 {prompt} 时走 stdin）")}" value="${escapeHtml(eModal.argsDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-workdir-input" class="modal-input" maxlength="260" placeholder="${tHtml("工作目录（选填，例如 /Users/name/project）")}" value="${escapeHtml(eModal.workdirDraft)}" ${saving ? "disabled" : ""} />
+          ${field("ext-agent-cmd-input","CLI 命令",`<input id="ext-agent-cmd-input" class="modal-input" maxlength="260" placeholder="${iosForm ? "claude / codex" : tHtml("CLI 命令（例如 claude / codex / gemini）")}" value="${escapeHtml(eModal.commandDraft)}" ${saving ? "disabled" : ""} />`)}
+          ${field("ext-agent-args-input","命令参数",`<input id="ext-agent-args-input" class="modal-input" maxlength="400" placeholder="${iosForm ? "-p" : tHtml("命令参数，空格分隔（例如 -p 或 exec {prompt}；无 {prompt} 时走 stdin）")}" value="${escapeHtml(eModal.argsDraft)}" ${saving ? "disabled" : ""} />`, "命令参数使用空格分隔")}
+          ${field("ext-agent-workdir-input","工作目录",`<input id="ext-agent-workdir-input" class="modal-input" maxlength="260" placeholder="${iosForm ? tHtml("选填") : tHtml("工作目录（选填，例如 /Users/name/project）")}" value="${escapeHtml(eModal.workdirDraft)}" ${saving ? "disabled" : ""} />`)}
         `;
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-        <div class="modal-card group-knowledge-modal-card">
+        <div class="modal-card group-knowledge-modal-card ${iosForm ? "pk-ext-agents-card" : ""}">
           <div class="modal-title">${tHtml("外部 API / 本地 CLI 成员")}</div>
           <div class="modal-desc">${tHtml("配置额外的 OpenAI 兼容接口或本地 CLI（如 Claude Code / Codex），与网页端账号混编入同一个群聊。")}</div>
           <div class="ext-agent-list">${listHtml}</div>
@@ -13644,7 +13688,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 <button class="mini-btn ${eModal.formKind === "local_cli" ? "primary-text" : ""}" data-ext-kind="local_cli" type="button" ${saving ? "disabled" : ""}>${tHtml("本地 CLI")}</button>
               </div>
             </div>
-            <input id="ext-agent-name-input" class="modal-input" maxlength="40" placeholder="${tHtml("群聊显示名称（如：GPT-4o / Claude-Code / DeepSeek）")}" value="${escapeHtml(eModal.nameDraft)}" ${saving ? "disabled" : ""} />
+            ${field("ext-agent-name-input","群聊显示名称",`<input id="ext-agent-name-input" class="modal-input" maxlength="40" placeholder="${iosForm ? "GPT-4o" : tHtml("群聊显示名称（如：GPT-4o / Claude-Code / DeepSeek）")}" value="${escapeHtml(eModal.nameDraft)}" ${saving ? "disabled" : ""} />`)}
             ${fieldsHtml}
             <div class="skill-editor-actions">
               ${eModal.editingId ? `<button id="ext-agent-cancel-edit-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
@@ -13658,6 +13702,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         </div>
       </div>
     `;
+  }
+  if (modal.kind === "group-actions") {
+    const group = modal.group;
+    return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true"><div class="modal-card pk-group-actions-sheet"><div class="modal-title">${escapeHtml(group.name)}</div><button class="btn" data-group-action-open="${escapeHtml(group.id)}" type="button">${tHtml("打开群聊")}</button><button class="btn" data-edit-group-id="${escapeHtml(group.id)}" type="button">${tHtml("编辑成员")}</button><button class="btn danger-outline" data-delete-group-id="${escapeHtml(group.id)}" type="button">${tHtml("删除群聊")}</button><button id="modal-cancel-btn" class="btn" type="button">${tHtml("取消")}</button></div></div>`;
   }
   if (modal.kind === "delete-group") {
     return `
@@ -14428,11 +14476,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "dashboard") {
     const dModal = modal;
-    const enabledProvs = state.providers.filter((p) => p.enabled);
+    const enabledProvs = state.providers.filter((p) => p.enabled && p.id !== "perplexity");
     const enabledSet = new Set(enabledProvs.map((p) => p.id));
     const provMap = new Map(enabledProvs.map((p) => [p.id, p]));
     const allAccs = state.accounts.filter((a) => enabledSet.has(a.providerId));
-    const alerts = collectDashboardAlertItems(state);
+    const alerts = collectDashboardAlertItems(state).filter(a=>a.acc.providerId !== "perplexity");
     let availableCount = 0;
     let alertAccCount = 0;
     let expiringCookieCount = 0;
@@ -14442,7 +14490,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       const err = findAccountPageError(state, a);
       const ck = formatCookieExpiry(a);
       const isCustom = Boolean(provMap.get(a.providerId)?.isCustom || isCustomProviderId(a.providerId));
-      if ((isCustom || a.authState === "authenticated") && !err && pres.state !== "limited") {
+      if ((isCustom || a.authState === "authenticated") && !err && pres.state !== "limited" && (isCustom || ck?.tone !== "expired")) {
         availableCount += 1;
       } else {
         alertAccCount += 1;
@@ -14467,10 +14515,111 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         (!isCustom && Boolean(ck && (ck.tone === "critical" || ck.tone === "expired")));
       if (dModal.statusFilter === "alerts") return Boolean(hasIssue);
       if (dModal.statusFilter === "available") {
-        return (isCustom || a.authState === "authenticated") && !err && pres.state !== "limited";
+        return (isCustom || a.authState === "authenticated") && !err && pres.state !== "limited" && (isCustom || ck?.tone !== "expired");
       }
       return true;
     });
+
+    if (platform === "ios") {
+      const availablePct = Math.round(availableCount * 100 / Math.max(1, allAccs.length));
+      const activeProvider = dModal.providerFilter;
+      const providerOptions = enabledProvs.map(p =>
+        `<option value="${escapeHtml(p.id)}" ${activeProvider === p.id ? "selected" : ""}>${escapeHtml(localizeProviderShortName(p))}</option>`
+      ).join("");
+      const filterButton = (key: "all" | "available" | "alerts", label: string) =>
+        `<button class="pk-dash-filter-btn ${dModal.statusFilter === key ? "active" : ""}" data-dash-status="${key}" aria-pressed="${dModal.statusFilter === key}" type="button">${escapeHtml(label)}</button>`;
+      const cards = filteredAccs.map(acc => {
+        const prov = provMap.get(acc.providerId);
+        const pres = resolveAccountPresence(state, acc);
+        const err = findAccountPageError(state, acc);
+        const ck = formatCookieExpiry(acc);
+        const quotaState = resolveQuotaState(acc);
+        const custom = Boolean(prov?.isCustom || isCustomProviderId(acc.providerId));
+        const status = err ? {tone:"danger",label:t("状态异常")} :
+          !custom && acc.authState === "logged_out" ? {tone:"danger",label:t("已失效")} :
+          pres.state === "limited" ? {tone:"warn",label:t("已限额")} :
+          ck?.tone === "expired" ? {tone:"danger",label:t("登录已失效")} :
+          ck?.tone === "critical" ? {tone:"warn",label:t("登录临期")} :
+          pres.state === "unknown" ? {tone:"muted",label:t("待检测")} :
+          pres.state === "low" ? {tone:"warn",label:t("偏低")} :
+          {tone:"ok",label:custom ? t("免校验") : t("正常")};
+        const d = acc.quotaDetail;
+        const pct = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value)
+          ? Math.round(Math.max(0, Math.min(100, value))) : null;
+        const used = pct(d?.planUsedPercent) ?? (pct(acc.quotaPercent) !== null ? 100 - pct(acc.quotaPercent)! : null);
+        const extraUsed = pct(d?.extraUsedPercent);
+        const meter = (value: number, label: string, tone: string, amount?: string) =>
+          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(amount??t("已用 {0}%",value))}</strong></div><div class="pk-quota-track" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><i style="width:${value}%"></i></div></div>`;
+        const quotaTone = quotaState.status === "critical" || (used ?? 0) >= 95 ? "danger" :
+          quotaState.status === "low" || (used ?? 0) >= 80 ? "warn" : "ok";
+        const quotaHtml = used !== null ? meter(used, d?.planLabel ? tBackend(d.planLabel) : t("额度"), quotaTone)
+          : `<div class="pk-quota-no-data"><span>${tHtml("额度")}</span><strong>${escapeHtml(acc.quotaText ? tBackend(acc.quotaText) : pres.state === "limited" ? t("已耗尽") : t("暂无额度数据"))}</strong></div>`;
+        const isMuse=acc.providerId==="muse";
+        const remainingYi=isMuse?museRemainingYi(d?.extraValue):null;
+        const extraAmount=remainingYi!==null?t("剩余 {0} 亿",remainingYi):t("剩余额度未知");
+        const extraHtml = isMuse && (d?.extraLabel||d?.extraValue||extraUsed!==null)
+          ? extraUsed!==null ? meter(extraUsed,d?.extraLabel?tBackend(d.extraLabel):t("额外额度"),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok",extraAmount)
+            : `<div class="pk-quota-no-data"><span>${tHtml("额外额度")}</span><strong>${escapeHtml(extraAmount)}</strong></div>`
+          : extraUsed!==null&&d?.extraLabel?meter(extraUsed,tBackend(d.extraLabel),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok"):"";
+        const failedRefresh=dModal.refreshFailedKeys?.includes(`${acc.providerId}:${acc.uuid}`);
+        const issue = alerts.find(al => al.acc.uuid === acc.uuid && al.acc.providerId === acc.providerId);
+        const statusLine = custom ? t("不校验") : ck?.shortText ?? (acc.authState === "logged_out" ? t("未登录") : acc.authState === "authenticated" ? t("有效期未知") : t("待检测"));
+        const resetLine = pres.resetText ? (/(重置|reset)/i.test(pres.resetText) ? pres.resetText : t("重置: {0}",pres.resetText)) : "";
+        const alias = escapeHtml(localizeAccountAlias(acc.alias));
+        const pid = escapeHtml(acc.providerId), uid = escapeHtml(acc.uuid);
+        return `<article class="pk-quota-card">
+          <div class="pk-quota-account-head">
+            <div class="pk-quota-ident"><span class="pk-quota-brand">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span><strong title="${alias}">${alias}</strong></div>
+            <span class="pk-quota-status ${status.tone}">${escapeHtml(status.label)}</span>
+          </div>
+          ${quotaHtml}
+          ${extraHtml}
+          ${failedRefresh?`<div class="pk-quota-issue">${tHtml("本次查询失败，保留上次数据")}</div>`:""}
+          ${issue ? `<div class="pk-quota-issue">${escapeHtml(issue.issueText)}</div>` : ""}
+          <div class="pk-quota-footer">
+            <div class="pk-quota-meta">${resetLine ? `<span>${escapeHtml(resetLine)}</span>` : ""}<span class="${ck?.tone === "expired" || ck?.tone === "critical" ? "warn" : ""}">${escapeHtml(statusLine)}</span></div>
+            <button class="pk-quota-switch" data-dash-switch-provider="${pid}" data-dash-switch-uuid="${uid}" type="button">${tHtml("切换")}</button>
+          </div>
+          <details class="pk-quota-more"><summary aria-label="${tHtml("更多操作")}" title="${tHtml("更多操作")}">${ICON_MORE_DOTS}</summary>
+            <div class="pk-quota-detail">
+              ${ck?.detailText ? `<p>${escapeHtml(ck.detailText)}</p>` : ""}
+              ${d?.extraLabel && extraUsed === null && d.extraValue ? `<p>${escapeHtml(tBackend(d.extraLabel))} · ${escapeHtml(tBackend(d.extraValue))}</p>` : ""}
+              ${issue?.replacement ? `<button class="btn" data-dash-switch-provider="${escapeHtml(issue.replacement.providerId)}" data-dash-switch-uuid="${escapeHtml(issue.replacement.uuid)}" type="button">${tHtml("一键切至「{0}」",escapeHtml(localizeAccountAlias(issue.replacement.alias)))}</button>` : ""}
+              <button class="btn danger-outline" data-provider-id="${pid}" data-remove-uuid="${uid}" type="button">${tHtml("移除")}</button>
+            </div>
+          </details>
+        </article>`;
+      }).join("");
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="modal-card dashboard-modal-card pk-quota-dashboard">
+            <header class="pk-quota-header">
+              <h2 class="modal-title">${tHtml("额度看板")}</h2>
+              <button id="dash-refresh-all-btn" class="pk-quota-refresh ${dModal.refreshingAll ? "spinning" : ""}" aria-label="${tHtml("刷新额度")}" title="${tHtml("刷新额度")}" type="button" ${dModal.refreshingAll ? "disabled" : ""}>${ICON_REFRESH}</button>
+              <button id="modal-cancel-btn" class="ghost-icon-btn modal-close-x" type="button" aria-label="${tHtml("关闭")}">${ICON_WIN_CLOSE}</button>
+            </header>
+            <div class="pk-quota-scroll">
+              <section class="pk-quota-overview" aria-label="${tHtml("账号总览")}">
+                <div class="pk-quota-summary-grid">
+                  <div class="pk-quota-available"><span>${tHtml("可用账号")}</span><div><strong>${availableCount}</strong><small> / ${allAccs.length}</small></div></div>
+                  <div class="pk-quota-stat ${alertAccCount ? "warn" : ""}"><span>${tHtml("限额 / 异常")}</span><strong>${alertAccCount}</strong></div>
+                  <div class="pk-quota-stat ${expiringCookieCount ? "warn" : ""}"><span>${tHtml("登录临期")}</span><strong>${expiringCookieCount}</strong></div>
+                </div>
+                <div class="pk-quota-track availability" role="img" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}"><i style="width:${availablePct}%"></i></div>
+              </section>
+              ${state.accounts.some(a=>a.providerId==="perplexity") ? `<p class="modal-hint">${tHtml("Perplexity 网页账号暂不计入额度统计。")}</p>` : ""}
+              ${dModal.refreshingAll?`<p class="modal-hint" role="status">${tHtml("正在查询各账号额度…")}</p>`:dModal.refreshMessage?`<p class="modal-hint" role="status">${escapeHtml(dModal.refreshMessage)}</p>`:""}
+              <div class="pk-quota-filter">
+                <div class="pk-dash-segment" role="group" aria-label="${tHtml("全部状态")}">
+                  ${filterButton("all",t("全部"))}${filterButton("available",t("可用"))}${filterButton("alerts",t("告警 {0}",alerts.length))}
+                </div>
+                <select class="pk-quota-platform" id="pk-dash-provider-select" aria-label="${tHtml("筛选平台")}"><option value="all" ${activeProvider==="all"?"selected":""}>${tHtml("全平台")}</option>${providerOptions}</select>
+              </div>
+              <div class="pk-quota-list" aria-label="${tHtml("账号列表")}">${cards || `<div class="pk-quota-empty">${tHtml("当前筛选条件下暂无账号。")}</div>`}</div>
+            </div>
+          </div>
+        </div>`;
+    }
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -15153,8 +15302,11 @@ function renderAccountRowHtml(
     acc.autoAlias ? "pending-identity" : acc.providerId,
   ].join(" ");
 
+  const iosProvider = state.platform==="ios"?state.providers.find(p=>p.id===acc.providerId):undefined;
   const resolvedAvatarUrl = resolveAccountAvatarUrl(acc);
-  const avatarNodeHtml = resolvedAvatarUrl
+  const avatarNodeHtml = iosProvider
+    ? `<div class="avatar has-photo pk-managed-avatar">${renderPkAccountAvatar(acc,iosProvider)}</div>`
+    : resolvedAvatarUrl
     ? `<div class="avatar has-photo"><img src="${escapeHtml(resolvedAvatarUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`
     : `<div class="${avatarClass}">${escapeHtml(avatarText)}</div>`;
 
@@ -15189,7 +15341,7 @@ function renderAccountRowHtml(
           </div>
           ${mobileBadgesInner ? `<div class="account-mobile-badges">${mobileBadgesInner}</div>` : ""}
           ${showManualAliasHint ? `<div class="alias-manual-hint"><span>${tHtml("未获取到邮箱")}</span><button class="inline-rename-link" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("手动改名")}</button></div>` : ""}
-          ${state.platform === "ios" ? `<span class="ios-account-auth-status">${tHtml(isLoggedOut ? "未登录" : hasPageError ? "状态异常" : acc.authState === "authenticated" ? "已登录" : "待登录")}</span>` : compactSubHtml}
+          ${state.platform === "ios" ? `<span class="ios-account-auth-status">${tHtml(hasPageError ? "状态异常" : acc.providerId==="perplexity" ? "网页登录" : isLoggedOut ? "未登录" : acc.authState === "authenticated" ? "已登录" : "待登录")}</span>` : compactSubHtml}
           ${state.platform !== "ios" && !hasDetail && !isLoggedOut && !hasPageError && !switching && cookieInfo ? `<div class="cookie-expiry-line inline ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.shortText)}</span></div>` : ""}
         </div>
         <div class="row-ops">
@@ -15247,7 +15399,7 @@ function renderMobileQuickMenu(state: ManagerSnapshot): string {
   if(state.platform==="ios")return `<div id="mobile-quick-backdrop" class="mobile-quick-backdrop"></div>
     <div class="mobile-quick-menu pk-picker" role="dialog" aria-modal="true" aria-labelledby="pk-picker-title">
       <div class="v21-add-title"><strong id="pk-picker-title">${tHtml("新增账号")}</strong><button id="v21-close" type="button" aria-label="${tHtml("关闭")}">×</button></div>
-      ${enabledProviders.length>4?`<input type="search" id="v21-platform" aria-label="搜索平台" placeholder="${tHtml("搜索平台")}" />`:""}
+      ${enabledProviders.length>4?`<input type="search" id="v21-platform" aria-label="${tHtml("搜索平台")}" placeholder="${tHtml("搜索平台")}" />`:""}
       <div class="pk-platforms">${enabledProviders.map(p=>`<button class="mobile-quick-item" data-quick-add-provider="${escapeHtml(p.id)}" type="button" title="${escapeHtml(localizeProviderName(p))}">${renderProviderLogo(p,"mobile-quick-logo")}<span>${escapeHtml(localizeProviderShortName(p))}</span></button>`).join("")}</div>
       <p id="pk-no-platform" role="status" ${enabledProviders.length?"hidden":""}>${tHtml("暂无匹配平台")}</p>
     </div>`;
@@ -15704,10 +15856,10 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
           const active=key?.uuid===a.uuid&&key.providerId===a.providerId;
           const name=localizeAccountAlias(a.alias);
           const platform=localizeProviderName(p);
-          const pending=a.authState!=="authenticated";
+          const pending=a.providerId!=="perplexity"&&a.authState!=="authenticated";
           const generic=!name || name===t("待登录账号") || name===platform;
           return `<button type="button" class="v21-account" data-switch-uuid="${escapeHtml(a.uuid)}" data-provider-id="${escapeHtml(p.id)}">
-            <span class="v21-logo">${renderProviderLogo(p,"qq-logo-img")}</span>
+            <span class="v21-logo">${renderPkAccountAvatar(a,p)}</span>
             <span class="v21-label"><strong>${escapeHtml(generic?platform:name)}</strong>${generic?"":`<small>${escapeHtml(platform)}</small>`}</span>
             ${pending?`<small class="v21-warn">${tHtml("未登录")}</small>`:active?'<span class="v21-check">✓</span>':""}
           </button>`;
@@ -16120,31 +16272,34 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
   const row=(key:keyof typeof paths,title:string,action:string,detail="")=>`<button class="v21-setting yc-row" type="button" ${action.startsWith(":")?`data-ios-go-tab="${action.slice(1)}"`:`id="${action}"`}>
     <svg class="yc-symbol" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="${paths[key]}" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <strong>${tHtml(title)}</strong><span>${detail}</span></button>`;
-  const system=page==="me", tools=page==="utilities";
-  const body=system?`
-    ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
-    ${row("system","应用设置","settings-btn")}
-    </section><section>
-    ${row("sync","加密同步","sync-btn")}
-    ${row("globe","隔离站点","open-custom-provider-btn")}
-    ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`:tools?`
-    ${row("notes","全局笔记本","open-notes-mobile-btn")}
-    ${row("bolt","快捷指令","open-prompt-templates-btn")}
-    </section><section>
-    ${row("brain","内置大脑","open-brain-mobile-btn")}
-    ${row("api","API / CLI 成员","manage-external-agents-btn")}`:`
-    ${row("accounts","账号管理",":contacts")}
-    ${row("sync","账号备份","pk-backup-btn")}
-    ${row("chart","额度看板","open-dashboard-btn")}
-    </section><section>
-    ${row("chat","对话","v2-chats",unread?String(Math.min(99,unread))+(unread>99?"+":""):"")}
-    ${row("group","协作","ios-workspace-collab")}
-    </section><section>
-    ${row("box","工具箱",":utilities")}
-    ${row("system","系统设置",":me")}`;
-  const head=system||tools?iosMinimalHeader(system?"系统设置":"工具箱","",true):
+  // Keep every Settings and Toolbox entry directly accessible from the main Settings tab.
+  // The old routes still render the same complete list if restored from a parked session.
+  const section=(title:string,content:string)=>`<h2 class="pk-settings-group-title">${tHtml(title)}</h2><section aria-label="${tHtml(title)}">${content}</section>`;
+  const body=[
+    section("账号与用量",`
+      ${row("accounts","账号管理",":contacts")}
+      ${row("sync","账号备份","pk-backup-btn")}
+      ${row("chart","额度看板","open-dashboard-btn")}`),
+    section("对话与协作",`
+      ${row("chat","对话","v2-chats",unread?String(Math.min(99,unread))+(unread>99?"+":""):"")}
+      ${row("group","协作","ios-workspace-collab")}`),
+    section("系统设置",`
+      ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
+      ${row("globe","界面语言","pk-language-btn",languageNativeName(getLanguage()))}
+      ${row("system","应用设置","settings-btn")}
+      ${row("sync","版本更新","check-update-btn",updateState.result?.hasUpdate ? tHtml("新版 v{0}",escapeHtml(updateState.result.latestVersion)) : `v${PANEKIT_VERSION}`)}
+      ${row("sync","加密同步","sync-btn")}
+      ${row("globe","隔离站点","open-custom-provider-btn")}
+      ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`),
+    section("工具箱",`
+      ${row("notes","全局笔记本","open-notes-mobile-btn")}
+      ${row("bolt","快捷指令","open-prompt-templates-btn")}
+      ${row("brain","内置大脑","open-brain-mobile-btn")}
+      ${row("api","API / CLI 成员","manage-external-agents-btn")}`)
+  ].join("");
+  const head=page==="me"||page==="utilities"?iosMinimalHeader("设置","",true):
     `<header class="mobile-im-header wx-mob-header ios-minimal-header"><h1 class="mobile-im-title">${tHtml("设置")}</h1></header>`;
-  return `${head}<div class="mobile-im-scroll v2-list yc-list"><section>${body}</section></div>`;
+  return `${head}<div class="mobile-im-scroll v2-list yc-list pk-settings-list">${body}</div>`;
 }
 function renderIosWindow(state: ManagerSnapshot): string {
   const key = iosWindowAccount ?? state.activeAccount;
@@ -16162,7 +16317,7 @@ function renderIosWindow(state: ManagerSnapshot): string {
   if (iosWindowSwitching) return `<div class="ios-window-loading" role="status" aria-live="polite"><span class="ios-window-spinner" aria-hidden="true"></span><span>${tHtml("正在切换…")}</span></div>`;
   return `${iosMinimalHeader("窗口")}
     <div class="ios-window-empty">
-      <span class="ios-window-large-icon">${a && prov ? renderProviderLogo(prov,"ios-work-logo") : ICON_CHAT_BUBBLE}</span>
+      <span class="ios-window-large-icon">${a && prov ? renderPkAccountAvatar(a,prov) : ICON_CHAT_BUBBLE}</span>
       <h2>${escapeHtml(iosWindowSwitching ? t("正在切换…") : a || ext ? title : t("选择一个 AI"))}</h2>
       ${!iosWindowSwitching&&!a&&!ext?`<p>${tHtml("从右边缘左滑也可切换账号")}</p>`:""}
       ${iosWindowSwitching ? "" : a ? `<button class="btn primary ios-window-launch" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}" type="button">${tHtml("重试")}</button>` : ext ? `<button class="btn primary ios-window-launch" data-mobile-ext-chat-id="${escapeHtml(ext.id)}" type="button">${tHtml("重试")}</button>` : ""}
@@ -16190,15 +16345,36 @@ function pkMergeOrder(previous:string[],all:string[],visible:string[],from:numbe
   return previous.map(id=>present.has(id)?reordered[j++]:id).concat(reordered.slice(j));
 }
 let pkSorting=false;
+function renderPkAccountAvatar(a:AccountRecord, p:ProviderInfo, choice=readAvatar(a)):string {
+  const url=avatarDataUrl(choice);
+  return url ? `<img class="pk-custom-avatar" src="${escapeHtml(url)}" alt="" draggable="false"/>` : renderProviderLogo(p,"ios-work-logo");
+}
+async function openPkAccountEdit(a:AccountRecord):Promise<void>{
+  await setModal({
+    kind:"rename",account:a,draft:a.autoAlias?"":a.alias,
+    proxyDraft:a.proxyUrl??"",proxyRelayModeDraft:a.proxyViaRelay?"relay":a.proxySkipSystemProxy?"none":"system",
+    proxyRelayUrlDraft:a.proxyRelayUrl??"",proxyPoolIdDraft:a.proxyPoolId??"",proxyPoolNodeIdDraft:a.proxyPoolNodeId??"",
+    timezoneDraft:a.timezone??"",cookieDraft:"",lightweightChat:Boolean(a.lightweightChat),avatarDraft:readAvatar(a)
+  });
+}
+function renderPkAvatarPicker(a:Pick<AccountRecord,"providerId"|"alias">, p:ProviderInfo, choice:string, disabled:boolean):string{
+  const option=(value:string,label:string,html:string)=>`<button type="button" class="pk-avatar-option" data-pk-avatar-choice="${escapeHtml(value)}" aria-pressed="${choice===value}" aria-label="${escapeHtml(label)}" ${disabled?"disabled":""}>${html}<small>${escapeHtml(label)}</small></button>`;
+  const variants=a.providerId==="muse"?museAvatarPresets.map(v=>option("preset:"+v.id,t(v.label),`<img src="${v.url}" alt="" draggable="false"/>`)).join(""):"";
+  return `<section class="pk-avatar-editor"><div class="pk-avatar-head"><span class="pk-avatar-preview">${avatarDataUrl(choice)?`<img class="pk-custom-avatar" src="${escapeHtml(avatarDataUrl(choice))}" alt="" draggable="false"/>`:renderProviderLogo(p,"ios-work-logo")}</span><div><strong>${tHtml("账号头像")}</strong><small>${escapeHtml(localizeAccountAlias(a.alias))}</small></div><button type="button" class="btn" id="pk-avatar-upload" ${disabled?"disabled":""}>${tHtml("上传头像")}</button><input id="pk-avatar-file" type="file" accept="image/*" hidden></div>
+  <div class="pk-avatar-grid">${option("",t("默认头像"),renderProviderLogo(p,"ios-work-logo"))}${variants}</div>
+  <small class="pk-avatar-hint">${tHtml("头像仅保存在本机，不修改网站账号或登录态。")}</small></section>`;
+}
 function pkBindSort(scope:HTMLElement){
   const selector="[data-pk-order]";
-  let row:HTMLElement|null=null, timer=0, frame=0;
-  let startX=0,startY=0,lastY=0,startScroll=0,from=-1,to=-1,offset=0;
+  let row:HTMLElement|null=null, timer=0, editTimer=0, frame=0;
+  let startX=0,startY=0,lastY=0,startScroll=0,from=-1,to=-1,offset=0,touchId=-1;
+  let moved=false;
   let visible:HTMLElement[]=[], centers:number[]=[];
   const key=(el:HTMLElement)=>el.dataset.pkOrder!;
   const all=()=>Array.from(scope.querySelectorAll<HTMLElement>(selector));
   const cleanup=()=>{
     window.clearTimeout(timer);
+    window.clearTimeout(editTimer);
     window.cancelAnimationFrame(frame);
     window.removeEventListener("blur",abort);
     window.removeEventListener("pagehide",abort);
@@ -16208,13 +16384,14 @@ function pkBindSort(scope:HTMLElement){
     scope.removeEventListener("touchcancel",abort,true);
     document.removeEventListener("touchstart",multi,true);
   };
-  function finish(commit:boolean){
+  function finish(commit:boolean,edit=false){
     if(!row)return;
+    const account=edit?snapshot?.accounts.find(a=>a.providerId===row?.dataset.providerId&&a.uuid===row?.dataset.switchUuid):undefined;
     cleanup();
     if(!pkSorting){row=null;return;}
     pkSorting=false;
     suppressMobileRowClickUntilMs=Date.now()+450;
-    if(commit&&to!==from&&scope.isConnected){
+    if(commit&&moved&&to!==from&&scope.isConnected){
       pkLocalOrder=pkMergeOrder(pkReadOrder(),all().map(key),visible.map(key),from,to);
       try{localStorage.setItem(pkOrderKey,JSON.stringify(pkLocalOrder));}catch{ /* session fallback */ }
     }
@@ -16222,6 +16399,18 @@ function pkBindSort(scope:HTMLElement){
     row.classList.remove("pk-lift");
     for(const el of visible)el.style.removeProperty("transform");
     row=null;
+    if(account&&modal.kind==="none"){
+      // WebKit can synthesize a click at the release position even if the
+      // old row was replaced by the editor while the finger was held.
+      const x=startX,y=startY;
+      const shield=(event:MouseEvent)=>{
+        if(Math.hypot(event.clientX-x,event.clientY-y)>28 || !event.isTrusted || (event as MouseEvent & {sourceCapabilities?:{firesTouchEvents:boolean}}).sourceCapabilities?.firesTouchEvents===false)return;
+        event.preventDefault();event.stopImmediatePropagation();document.removeEventListener("click",shield,true);
+      };
+      document.addEventListener("click",shield,true);
+      window.setTimeout(()=>document.removeEventListener("click",shield,true),1600);
+      void openPkAccountEdit(account);return;
+    }
     if(scope.isConnected)rerenderPreservingScroll();
   }
   function abort(){finish(false);}
@@ -16234,7 +16423,7 @@ function pkBindSort(scope:HTMLElement){
       window.cancelAnimationFrame(frame);
       draw();
     }
-    finish(true);
+    finish(true,pkSorting&&!moved);
   }
   function draw(){
     if(!row||!pkSorting)return;
@@ -16270,6 +16459,7 @@ function pkBindSort(scope:HTMLElement){
     if(!ev.cancelable){abort();return;}
     ev.preventDefault();
     ev.stopPropagation();
+    if(Math.hypot(pt.clientX-startX,pt.clientY-startY)>8){moved=true;window.clearTimeout(editTimer);}
     lastY=pt.clientY;
   }
   scope.addEventListener("touchmove",move,{capture:true,passive:false});
@@ -16285,8 +16475,10 @@ function pkBindSort(scope:HTMLElement){
     if(!hit)return;
     visible=all().filter(el=>!el.hidden);
     from=to=visible.indexOf(hit);
-    if(from<0||visible.length<2)return;
+    if(from<0||(!hit.dataset.switchUuid&&visible.length<2))return;
     row=hit;
+    moved=false;
+    touchId=ev.touches[0].identifier;
     startX=ev.touches[0].clientX;
     startY=lastY=ev.touches[0].clientY;
     startScroll=scope.scrollTop;
@@ -16305,6 +16497,15 @@ function pkBindSort(scope:HTMLElement){
       scope.classList.add("pk-sorting");
       row.classList.add("pk-lift");
       frame=requestAnimationFrame(draw);
+      if(row.dataset.switchUuid)editTimer=window.setTimeout(()=>{
+        if(!row||!row.isConnected||moved||modal.kind!=="none"){return;}
+        // The edit opens while held; swallow only the original finger's release.
+        const id=touchId;
+        const consume=(e:TouchEvent)=>{if(Array.from(e.changedTouches).some(t=>t.identifier===id)){e.preventDefault();e.stopPropagation();document.removeEventListener("touchend",consume,true);}};
+        document.addEventListener("touchend",consume,{capture:true,passive:false});
+        window.setTimeout(()=>document.removeEventListener("touchend",consume,true),3000);
+        finish(false,true);
+      },400);
     },380);
   },{passive:true});
 }
@@ -16375,9 +16576,9 @@ function v2Rows(state:ManagerSnapshot,drawer:boolean):string {
       const suffix=ids.length>1?" · "+String(ids.indexOf(a.uuid)+1).padStart(2,"0"):"";
       const id=JSON.stringify(["account",a.providerId,a.uuid]);
       const row=`<button type="button" data-pk-order="${escapeHtml(id)}" data-pk-search="${escapeHtml(localizeProviderName(p))}" class="ios-window-account-row ${active?"active":""}" data-ios-window-account data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}">
-        <span class="ios-window-account-logo">${renderProviderLogo(p,"ios-work-logo")}</span>
+        <span class="ios-window-account-logo">${renderPkAccountAvatar(a,p)}</span>
         <span class="ios-window-account-name"><strong>${escapeHtml((generic?platform:nickname)+suffix)}</strong>${generic?"":`<small>${escapeHtml(platform)}</small>`}</span>
-        <span class="ios-window-account-indicator">${a.authState!=="authenticated"?tHtml("未登录"):active?(drawer?"✓":tHtml("当前窗口")):""}</span></button>`;
+        <span class="ios-window-account-indicator">${a.providerId==="perplexity"?(active?(drawer?"✓":tHtml("当前窗口")):tHtml("网页登录")):a.authState!=="authenticated"?tHtml("未登录"):active?(drawer?"✓":tHtml("当前窗口")):""}</span></button>`;
       manual.set(id,row);
       ordered.push(row);
       (active?current:desktopPinnedIds.has('acc:'+a.providerId+':'+a.uuid)?pinned:other).push(row);
@@ -16443,7 +16644,7 @@ function renderIosChooser(state: ManagerSnapshot): string {
       <div class="ios-chooser-grab" aria-hidden="true"></div>
       <header><h2>${tHtml("选择 AI")}</h2><button id="ios-chooser-close" class="ios-glass-circle" type="button" aria-label="${tHtml("关闭")}">×</button></header>
       <div class="ios-chooser-scroll">
-        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderProviderLogo(providers.get(a.providerId)!,"ios-work-logo")}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
+        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderPkAccountAvatar(a,providers.get(a.providerId)!)}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.providerId==="perplexity"?"网页登录":a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         ${external.map(e=>`<button class="ios-chooser-row" type="button" data-mobile-ext-chat-id="${escapeHtml(e.id)}"><span class="ios-minimal-avatar">${ICON_USER_PLUS}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(e.name)}</strong><small>${e.kind==="openai_api"?"API":"CLI"}</small></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         <button class="ios-chooser-row ios-chooser-add" data-pk-add type="button"><span class="ios-minimal-avatar">${ICON_PLUS}</span><span>${tHtml("新增账号")}</span></button>
       </div>
@@ -18835,6 +19036,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
     const warnN = entries.filter((m) => m.status === "waiting_approval" || m.status === "needs_auth" || m.stageLabel === "已拦截空转").length;
     const errN = entries.filter((m) => m.status === "error").length;
     const doneN = entries.length - activeN - warnN - errN;
+    if(state.platform === "ios" && activeN===0 && warnN===0 && errN===0 && !groupRoundExpanded) return "";
     const parts = [
       activeN > 0 ? `<span class="group-round-sum active">${escapeHtml(t("{0} 进行中", activeN))}</span>` : "",
       warnN > 0 ? `<span class="group-round-sum warn">${escapeHtml(t("{0} 待确认", warnN))}</span>` : "",
@@ -18865,7 +19067,9 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
 }
 
 function renderGroupLiveStatusSlotHtml(state: ManagerSnapshot, group: GroupChatRecord): string {
-  return renderGroupTaskSummaryBarHtml(state, group) + renderGroupRoundStatusBarHtml(state, group);
+  const round = renderGroupRoundStatusBarHtml(state, group);
+  const fallback = state.platform === "ios" && !round ? renderGroupStopButtonHtml(group,true) : "";
+  return renderGroupTaskSummaryBarHtml(state, group) + (round || (fallback ? `<div class="group-round-status-bar compact"><span class="group-round-label">${tHtml("进行中")}</span><div class="group-round-ops">${fallback}</div></div>` : ""));
 }
 
 function renderGroupMessagesHtml(
@@ -19499,6 +19703,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                   <button id="group-edit-members-btn" class="btn" type="button">${tHtml("编辑成员")}</button>
                   <button id="group-export-md-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("导出")}</button>
                   <button id="group-clear-msgs-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("清空")}</button>
+                  ${state.platform === "ios" ? `<button class="btn danger-outline" data-delete-group-id="${escapeHtml(activeGroup.id)}" type="button">${tHtml("删除群聊")}</button>` : ""}
                 `
             }
           </div>
@@ -19522,7 +19727,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           : ""
       }
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
-      <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
+      <div class="group-composer ${!isMobile ? "wx-group-composer" : state.platform === "ios" ? "pk-ios-group-composer" : ""}">
         <div id="group-live-status-slot">${renderGroupLiveStatusSlotHtml(state, activeGroup)}</div>
         ${
           !isMobile
@@ -19585,6 +19790,34 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 </div>`
               : ""
           }
+          `
+            : state.platform === "ios" ? `
+          <div class="pk-group-compact-toolbar">
+            <button id="pk-group-workflow-toggle" class="pk-group-pill ${iosGroupWorkflowOpen ? "active" : ""}" type="button" aria-expanded="${iosGroupWorkflowOpen}" aria-label="${tHtml("协作模式")}"><span>${tHtml(workflowMode==="parallel"?"并行":workflowMode==="review"?"评审流":workflowMode==="a2a_relay"?"A2A接力":"指挥官")}</span><span aria-hidden="true">⌄</span></button>
+            <button id="wx-group-target-popover-btn" class="pk-group-pill ${selectedTargets.length || selectedAutoChannels.length || groupTargetPopoverOpen ? "active" : ""}" aria-expanded="${groupTargetPopoverOpen}" title="${escapeHtml(selectedTargetLabel)}" type="button"><span>@ ${escapeHtml(selectedTargetLabel)}</span><span aria-hidden="true">⌄</span></button>
+            <button id="group-attach-btn" class="pk-group-icon" type="button" aria-label="${tHtml("附件")}" title="${tHtml("附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）")}" ${groupSending ? "disabled" : ""}>+</button>
+            <button id="group-template-btn" class="pk-group-icon" type="button" aria-label="${tHtml("快捷指令")}" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
+            <button id="group-note-btn" class="pk-group-icon" type="button" aria-label="${tHtml("笔记本")}" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+          </div>
+          ${iosGroupWorkflowOpen ? `<div class="pk-group-picker">
+            <div class="pk-group-picker-head"><strong>${tHtml("协作模式")}</strong><button id="pk-group-workflow-close" type="button" class="pk-group-icon" aria-label="${tHtml("关闭")}">×</button></div>
+            <div class="pk-group-mode-grid">${(["parallel","review","a2a_relay","commander"] as GroupWorkflowMode[]).map(mode=>`<button class="workflow-mode-btn ${workflowMode===mode?"active":""}" data-workflow-mode="${mode}" type="button">${tHtml(mode==="parallel"?"并行":mode==="review"?"评审流":mode==="a2a_relay"?"A2A接力":"指挥官")}</button>`).join("")}</div>
+            ${commanderSelectHtml}
+            ${workflowMode==="a2a_relay" || workflowMode==="commander" ? `<div class="workflow-hops-group">
+              <span class="workflow-label">${workflowMode==="commander"?tHtml("轮次上限"):tHtml("接力上限")}</span>
+              ${[2,5,8].map(v=>`<button class="workflow-hop-btn ${maxRelayHops===v?"active":""}" data-relay-hops="${v}" type="button">${v}${workflowMode==="commander"?tHtml("轮"):tHtml("跳")}</button>`).join("")}
+              <input id="group-max-hops-input" type="number" class="group-hops-input" min="1" max="15" value="${maxRelayHops}" aria-label="${tHtml("接力上限")}" />
+            </div>` : ""}
+            ${workflowMode==="a2a_relay"?`<button class="workflow-mode-btn ${allowRelayReturn?"active":""}" data-toggle-relay-return="1" type="button">${tHtml("允许退回")}</button>`:""}
+            ${relayTemplateSelectHtml}
+            <button class="workflow-mode-btn ${crossMemberContext?"active":""}" data-toggle-cross-ctx="1" type="button">${tHtml("成员互看")}</button>
+            ${harkWorkflowHintHtml}
+          </div>` : ""}
+          ${groupTargetPopoverOpen ? `<div class="pk-group-picker pk-target-picker">
+            <div class="pk-group-picker-head"><strong>${tHtml("指定接收成员（输入 @ 也可快捷点名）")}</strong><button id="wx-target-popover-close" type="button" class="pk-group-icon" aria-label="${tHtml("关闭")}">×</button></div>
+            <div class="group-target-chips grouped"><button class="group-target-chip ${selectedTargets.length===0&&selectedAutoIds.length===0?"active":""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>${desktopTargetChipsHtml}</div>
+          </div>` : ""}
+          <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
           `
             : `
         <div class="group-workflow-bar">
@@ -19677,9 +19910,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
+            ${state.platform !== "ios" ? `
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml(isMobilePlatform(state.platform) ? "附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）" : "附加图片或文件（≤ 50MB 直接上传，> 50MB 自动按本地路径引用；最多 6 个）")}" ${groupSending ? "disabled" : ""}>+</button>
             <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
             <button id="group-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+            ` : ""}
             ${!isMobilePlatform(state.platform) ? `<button class="btn direct-attach-btn" data-insert-workflow-prompt="group" type="button" title="${tHtml("让群内 AI 生成可导入创意工作台的工作流")}">✨</button>` : ""}
             <div class="composer-input-box">
               ${
@@ -19730,7 +19965,7 @@ function syncIosNativeChrome(): void {
   const tabs=!(inlineFull&&mobileTab==="window"&&document.querySelector(".ios-window-inline"))&&!locked&&!iosDrawerOpen&&!keyboard&&dock?Array.from(dock.querySelectorAll<HTMLElement>("[data-mobile-tab]")).map(el=>button(el,num++)): [];
   const headers=!locked&&!iosDrawerOpen?Array.from(document.querySelectorAll<HTMLElement>(".ios-glass-circle")).filter(el=>el.offsetWidth>0&&el.offsetHeight>0).map(el=>button(el,num++)):[];
   const drawer=iosDrawerOpen&&!locked?document.querySelector<HTMLElement>("#ios-drawer-panel"):null;
-  const rows=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-ios-window-account]")).filter(el=>el.id!=="ios-drawer-close").map(el=>{const {frame,...rest}=button(el,num++);return {...rest,lookup:el.dataset.pkSearch||""};}):[];
+  const rows=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-ios-window-account]")).filter(el=>el.id!=="ios-drawer-close").map(el=>{const {frame,...rest}=button(el,num++);const a=snapshot?.accounts.find(a=>a.providerId===rest.provider&&a.uuid===rest.uuid);return {...rest,avatar:a?avatarDataUrl(readAvatar(a)):"",lookup:el.dataset.pkSearch||""};}):[];
   const categories=drawer?Array.from(drawer.querySelectorAll<HTMLElement>("[data-pk-group]")).map(el=>({key:el.dataset.pkGroup||"",name:el.dataset.pkLabel||"",count:el.querySelector("small")?.textContent||""})):[];
   const footer=drawer?Array.from(drawer.querySelectorAll<HTMLElement>(".ios-drawer-footer button")).map(el=>{const {frame,...rest}=button(el,num++);return rest;}):[];
   const close=drawer?.querySelector<HTMLElement>("#ios-drawer-close");
@@ -19739,7 +19974,7 @@ function syncIosNativeChrome(): void {
   const filter=segments?Array.from(segments.querySelectorAll<HTMLElement>("[data-ios-account-filter]")).map(el=>({...button(el,num++),selected:el.getAttribute("aria-selected")==="true"})):[];
   const key=iosWindowAccount??snapshot.activeAccount;
   const resume=key&&parkedRoute&&parkedRoute===iosSessionRoute(snapshot)?{provider:key.providerId,uuid:key.uuid}:null;
-  handler.postMessage({switching:iosWindowSwitching,resume,filter,filterFrame:segments?rect(segments):null,theme:document.documentElement.dataset.theme||"light",dock:tabs.length&&dock?rect(dock):null,tabs,headers,drawer:drawer?{title:drawer.querySelector(".ios-drawer-heading span")?.textContent||"",search:!!drawer.querySelector("#ios-window-search"),rows,categories,footer,close:closeAction}:null});
+  handler.postMessage({switching:iosWindowSwitching,drawerGestureEnabled:!locked&&!keyboard&&!iosDrawerOpen&&!iosWindowSwitching,resume,filter,filterFrame:segments?rect(segments):null,theme:document.documentElement.dataset.theme||"light",dock:tabs.length&&dock?rect(dock):null,tabs,headers,drawer:drawer?{title:drawer.querySelector(".ios-drawer-heading span")?.textContent||"",search:!!drawer.querySelector("#ios-window-search"),rows,categories,footer,close:closeAction}:null});
 }
 (window as unknown as {__maamSelectProfile?:(provider:string,uuid:string)=>boolean}).__maamSelectProfile=(provider,uuid)=>{
   if(snapshot?.platform!=="ios"||!iosDrawerOpen)return false;
@@ -19753,8 +19988,10 @@ function syncIosNativeChrome(): void {
 };
 window.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
 window.visualViewport?.addEventListener("resize",()=>requestAnimationFrame(syncIosNativeChrome));
+let firstLaunchLanguagePending=false;
+let iosDrawerPreviewActive=false;
 function render(): void {
-  if(pkSorting)return;
+  if(pkSorting||firstLaunchLanguagePending||iosDrawerPreviewActive)return;
   const root = document.querySelector<HTMLElement>("#app");
   if (!root || !snapshot) return;
   if (imeComposing) {
@@ -20743,7 +20980,89 @@ function bindGroupMessageRegionEvents(
   });
 }
 
+// Native-feeling downward dismissal shared by all ordinary iOS sheets.
+// A drag only starts on the handle/title; the controls and scrollable
+// body retain their existing behavior. Never silently discard a draft.
+function bindIosSheetDismiss(platform: string): void {
+  if (platform !== "ios" || modal.kind === "none") return;
+  const card = document.querySelector<HTMLElement>(".wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card:not(.media-preview-modal-card)");
+  if (!card) return;
+  const kind = modal.kind;
+  const explicitOnly = /^(delete|remove|confirm|account$|media-preview$)/i.test(kind);
+  if (explicitOnly || isModalCloseBlocked(modal)) {
+    card.classList.add("pk-sheet-explicit");
+    return;
+  }
+  const formKinds = new Set(["settings","external-agents","custom-provider","add","rename","group","group-knowledge","brain","prompt-templates","note-editor","chat-filter-config","proxy-pool","sync","muse-network"]);
+  const dirtyInput = (event: Event) => {
+    const target=event.target as HTMLElement | null;
+    if (!target || !formKinds.has(kind) || target.matches('input[type="search"],[id*="search" i],[id*="filter" i]')) return;
+    if (target.matches("input,textarea,select,[contenteditable=true]")) iosSheetDirty = true;
+  };
+  card.addEventListener("input",dirtyInput,true);
+  card.addEventListener("change",dirtyInput,true);
+  card.addEventListener("click",(event)=>{
+    if (!formKinds.has(kind)) return;
+    const el=(event.target as Element | null)?.closest("[data-ext-preset-idx],[data-edit-ext-id],[data-filter-move-id],[data-appearance-density],[data-appearance-accent],[data-ext-kind]");
+    if(el)iosSheetDirty=true;
+  },true);
+  const handle=document.createElement("button");
+  handle.type="button";handle.className="pk-sheet-grabber";
+  handle.setAttribute("aria-label",t("下滑收起"));
+  handle.setAttribute("title",t("下滑收起"));
+  card.prepend(handle);
+  card.classList.add("pk-sheet-can-dismiss");
+  const titleSelector=".modal-title";
+  const say=(message:string)=>{
+    let notice=card.querySelector<HTMLElement>(".pk-sheet-drag-notice");
+    if(!notice){notice=document.createElement("div");notice.className="pk-sheet-drag-notice";notice.setAttribute("role","status");card.append(notice);}
+    notice.textContent=message;
+    window.setTimeout(()=>notice?.remove(),2800);
+  };
+  const requestClose=()=>{
+    if(modal.kind!==kind || isModalCloseBlocked(modal))return;
+    if(iosSheetDirty){say(t("有未保存的更改，请保存或取消"));return;}
+    void closeCurrentModal();
+  };
+  let pointer: { id:number; x:number; y:number; t:number; drag:boolean; offset:number } | null=null;
+  let suppressClickUntil=0;
+  const reset=()=>{
+    card.classList.remove("pk-sheet-dragging");card.style.removeProperty("--pk-sheet-offset");
+    pointer=null;
+  };
+  card.addEventListener("pointerdown",(e:PointerEvent)=>{
+    if(!e.isPrimary || e.button!==0 || isModalCloseBlocked(modal))return;
+    const target=e.target as Element | null;
+    if(!target?.closest(".pk-sheet-grabber,"+titleSelector))return;
+    if(!target.closest(".pk-sheet-grabber") && target.closest("button,input,select,textarea,a"))return;
+    if(card.scrollTop>3)return;
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),drag:false,offset:0};
+    try{card.setPointerCapture(e.pointerId);}catch{}
+  });
+  card.addEventListener("pointermove",(e:PointerEvent)=>{
+    const p=pointer;if(!p || p.id!==e.pointerId)return;
+    const dy=e.clientY-p.y,dx=e.clientX-p.x;
+    if(!p.drag && (dy<-5 || Math.abs(dx)>Math.abs(dy)+8)){reset();return;}
+    if(!p.drag && dy<6)return;
+    p.drag=true;p.offset=Math.max(0,dy);e.preventDefault();
+    card.classList.add("pk-sheet-dragging");
+    card.style.setProperty("--pk-sheet-offset",`${Math.min(p.offset,card.clientHeight*.9)}px`);
+  });
+  card.addEventListener("pointerup",(e:PointerEvent)=>{
+    const p=pointer;if(!p || p.id!==e.pointerId)return;
+    const velocity=p.offset/Math.max(1,performance.now()-p.t);
+    const dismiss=p.drag && (p.offset>=90 || (p.offset>=46 && velocity>.55));
+    if(p.drag){e.preventDefault();suppressClickUntil=Date.now()+400;}
+    reset();
+    if(dismiss)requestClose();
+  });
+  card.addEventListener("pointercancel",reset);
+  card.addEventListener("lostpointercapture",reset);
+  handle.addEventListener("click",()=>{if(Date.now()>suppressClickUntil)requestClose();});
+}
+
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
+  bindIosSheetDismiss(state.platform);
   const openAccountModal = async () => {
     if (modal.kind !== "none") return;
     const acct = snapshot?.cloudAccount;
@@ -21062,29 +21381,39 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if(mobileTab==="tools"&&iosWorkspaceCollabOpen){iosWorkspaceCollabOpen=false;render();return;}
     switchMobileTab(iosPrimaryTab);
   });
-  document.querySelector("#ios-workspace-collab")?.addEventListener("click",()=>{iosWorkspaceCollabOpen=true;render();});
+  document.querySelector("#ios-workspace-collab")?.addEventListener("click",()=>{mobileTab="tools";iosPrimaryTab="tools";iosWorkspaceCollabOpen=true;render();});
   document.querySelector("#ios-drawer-search")?.addEventListener("click",()=>{switchMobileTab("messages");document.querySelector<HTMLElement>("#mobile-messages-search")?.focus();});
   document.querySelector("#ios-filter-toggle")?.addEventListener("click",()=>{iosFilterOpen=!iosFilterOpen;if(!iosFilterOpen)iosListEditing=false;rerenderPreservingScroll();});
   const edge=document.querySelector<HTMLElement>(".ios-edge-swipe");
-  if(edge){
-    let startX=0,startY=0; let tracking=false;
-    edge.addEventListener("pointerdown", e=>{startX=e.clientX;startY=e.clientY;tracking=true;edge.setPointerCapture(e.pointerId);});
-    edge.addEventListener("pointercancel",()=>{tracking=false;});
-    edge.addEventListener("pointerup", e=>{if(!tracking)return;tracking=false;const dx=e.clientX-startX,dy=e.clientY-startY;if(dx < -55 && -dx>Math.abs(dy)*1.5)openDrawer();});
-  }
   const drawer=document.querySelector<HTMLElement>("#ios-drawer-panel");
-  if(drawer){
-    let startX=0,startY=0,tracking=false,swipe=false;
-    drawer.addEventListener("pointerdown",e=>{startX=e.clientX;startY=e.clientY;tracking=true;swipe=false;});
-    drawer.addEventListener("pointermove",e=>{
-      if(!tracking)return;const dx=e.clientX-startX,dy=e.clientY-startY;
-      if(dx>12&&dx>Math.abs(dy)*1.5){swipe=true;drawer.setPointerCapture(e.pointerId);}
-      if(swipe){drawer.style.transform=`translateX(${Math.max(0,dx)}px)`;}
+  const nativeDrawer=Boolean((window as unknown as {webkit?:{messageHandlers?:{maamNativeChrome?:NativeChromeBridge}}}).webkit?.messageHandlers?.maamNativeChrome);
+  if(!nativeDrawer&&edge){
+    attachDrawerEdge(edge,{
+      canOpen:()=>!iosDrawerOpen&&modal.kind==="none"&&!iosChooserOpen&&!mobileQuickMenuOpen&&!iosWindowSwitching&&!state.conflicts.length,
+      preview:()=>{
+        const host=edge.closest(".wx-mobile");
+        if(!host||!snapshot)return null;
+        iosDrawerPreviewActive=true;
+        iosDrawerOpen=true;
+        const markup=renderIosDrawer(snapshot);
+        iosDrawerOpen=false;
+        host.insertAdjacentHTML("beforeend",markup);
+        return host.querySelector<HTMLElement>("#ios-drawer-overlay");
+      },
+      settle:open=>{
+        document.querySelector("#ios-drawer-overlay")?.remove();
+        iosDrawerPreviewActive=false;
+        iosDrawerOpen=open;
+        if(open){iosChooserOpen=false;iosDrawerAdvanced=false;}
+        render();
+      }
     });
-    drawer.addEventListener("pointercancel",()=>{tracking=false;drawer.style.transform="";});
-    drawer.addEventListener("pointerup",e=>{if(!tracking)return;tracking=false;if(swipe&&e.clientX-startX>65){closeDrawer();}else drawer.style.transform="";});
-    drawer.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer();});
   }
+  if(!nativeDrawer&&drawer)attachDrawerClose(drawer,{
+    canClose:()=>modal.kind==="none"&&iosDrawerOpen,
+    settle:closed=>{if(closed)closeDrawer();}
+  });
+  drawer?.addEventListener("keydown",e=>{if(e.key==="Escape")closeDrawer();});
   document.querySelector("#ios-chooser-overlay")?.addEventListener("keydown",e=>{if((e as KeyboardEvent).key==="Escape")closeChooser();});
   const mobileSwipeBody = document.querySelector<HTMLElement>(".mobile-im-body");
   if (mobileSwipeBody && state.platform !== "ios") {
@@ -22272,9 +22601,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (ext) await openExternalAgentsModal(ext);
   });
 
+  document.querySelector("#pk-group-workflow-toggle")?.addEventListener("click",()=>{
+    iosGroupWorkflowOpen=!iosGroupWorkflowOpen;
+    if(iosGroupWorkflowOpen)groupTargetPopoverOpen=false;
+    rerenderPreservingScroll();
+  });
+  document.querySelector("#pk-group-workflow-close")?.addEventListener("click",()=>{
+    iosGroupWorkflowOpen=false;rerenderPreservingScroll();
+  });
+
   document.querySelector("#wx-group-target-popover-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     groupTargetPopoverOpen = !groupTargetPopoverOpen;
+    if(state.platform==="ios" && groupTargetPopoverOpen)iosGroupWorkflowOpen=false;
     rerenderPreservingScroll();
   });
 
@@ -22302,7 +22641,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   });
 
   document.querySelector("#update-github-btn")?.addEventListener("click", () => {
-    void invoke("open_external_url", { url: PROJECT_GITHUB_URL }).catch(() => {});
+    void invoke("open_external_url", { url: snapshot?.platform === "ios" ? PANEKIT_GITHUB_URL : PROJECT_GITHUB_URL }).catch(() => {});
   });
 
   document.querySelector("#topbar-thanks-btn")?.addEventListener("click", () => {
@@ -22868,7 +23207,36 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-group-action-open]").forEach(btn=>{
+    btn.addEventListener("click",async()=>{
+      const gid=btn.dataset.groupActionOpen;
+      await closeCurrentModal();
+      suppressMobileRowClickUntilMs=0;
+      Array.from(document.querySelectorAll<HTMLElement>("[data-select-group-id]")).find(row=>row.dataset.selectGroupId===gid)?.click();
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-select-group-id]").forEach((row) => {
+    if(state.platform==="ios"){
+      let hold=0,startX=0,startY=0;
+      const cancel=()=>{if(hold){window.clearTimeout(hold);hold=0;}};
+      const openActions=()=>{
+        cancel();
+        if(modal.kind!=="none" || pkSorting || !row.isConnected)return;
+        const group=state.groupChats.find(g=>g.id===row.dataset.selectGroupId);
+        if(group){suppressMobileRowClickUntilMs=Date.now()+800;void setModal({kind:"group-actions",group});}
+      };
+      row.classList.add("pk-group-longpress");
+      row.addEventListener("pointerdown",event=>{
+        if(!event.isPrimary || event.button!==0 || (event.target as Element)?.closest(".mob-drag-handle,.reorder-stack,[data-desktop-pin-id]"))return;
+        startX=event.clientX;startY=event.clientY;cancel();hold=window.setTimeout(openActions,520);
+      });
+      row.addEventListener("pointermove",event=>{if(Math.hypot(event.clientX-startX,event.clientY-startY)>9)cancel();});
+      row.addEventListener("pointerup",cancel);
+      row.addEventListener("pointercancel",cancel);
+      row.addEventListener("pointerleave",cancel);
+      row.addEventListener("contextmenu",event=>{event.preventDefault();openActions();});
+    }
     row.addEventListener("click", async (ev) => {
       if (
         (ev.target as HTMLElement | null)?.closest(".reorder-stack, .mob-drag-handle, [data-desktop-pin-id]") ||
@@ -22879,6 +23247,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal.kind !== "none") return;
       const gid = row.dataset.selectGroupId;
       if (!gid) return;
+      iosGroupWorkflowOpen=false;groupTargetPopoverOpen=false;
       iosDrawerOpen = false; iosChooserOpen = false;
       const wasGroupsView = viewMode === "groups";
       const wasChatsTab = desktopTab === "chats";
@@ -24123,7 +24492,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           {
             label: t("全体成员"),
             sub: t("向全部有效成员转发"),
-            insert: getLanguage() === "en" ? "all" : "全体成员",
+            insert: getLanguage() === "zh-CN" ? "全体成员" : "all",
           },
           ...groupByMemberCategory(
             state,
@@ -24649,6 +25018,9 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   }
 
+  document.querySelector("#pk-language-btn")?.addEventListener("click", () => {
+    void openSettingsModal("general");
+  });
   document.querySelector("#settings-btn")?.addEventListener("click", () => {
     void openSettingsModal();
   });
@@ -24678,7 +25050,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector<HTMLSelectElement>("#modal-language-select")?.addEventListener("change", (event) => {
     const value = (event.currentTarget as HTMLSelectElement).value;
-    if (value !== "zh-CN" && value !== "en") return;
+    if (value !== "zh-CN" && value !== "en" && value !== "ja" && value !== "ko") return;
     setLanguage(value);
     void syncNativeLanguage();
     rerenderPreservingScroll();
@@ -26058,7 +26430,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         cur.fileImportFileName = "";
         cur.importSummary = null;
         if (!file.size || file.size > 128 * 1024 * 1024 || !/\.(maam|json)$/i.test(file.name)) {
-          throw new Error("请选择不超过 128 MB 的 .maam 备份文件");
+          throw new Error(t("请选择不超过 128 MB 的 .maam 备份文件"));
         }
         cur.fileImportBusy = true;
         render();
@@ -26066,7 +26438,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const text = await file.text();
       if (modal !== cur) return;
       cur.fileImportBusy = false;
-      if (cur.quickBackup && !text.trim()) throw new Error("备份文件为空");
+      if (cur.quickBackup && !text.trim()) throw new Error(t("备份文件为空"));
       cur.fileImportFileName = file.name;
       cur.fileImportJsonDraft = text;
       cur.error = undefined;
@@ -26250,7 +26622,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
     if (cur.quickBackup) {
       cur.fileExportResult = undefined;
-      if (cur.fileExportPassDraft.trim().length < 8) {cur.error="请设置至少 8 位的备份口令";render();return;}
+      if (cur.fileExportPassDraft.trim().length < 8) {cur.error=t("请设置至少 8 位的备份口令");render();return;}
     }
     cur.fileExportBusy = true;
     cur.error = undefined;
@@ -26315,7 +26687,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const cur = modal;
     if (cur.kind !== "sync" || cur.fileImportBusy) return;
     if (cur.quickBackup && (!cur.fileImportPassDraft.trim() || !cur.fileImportJsonDraft)) {
-      cur.error = "请选择文件并输入备份口令";render();return;
+      cur.error = t("请选择文件并输入备份口令");render();return;
     }
     cur.fileImportBusy = true;
     cur.error = undefined;
@@ -27993,19 +28365,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       const targetPid = resolveElementProviderId(btn, provider.id);
       const acc = state.accounts.find((a) => a.providerId === targetPid && a.uuid === uuid);
       if (acc) {
-        await setModal({
-          kind: "rename",
-          account: acc,
-          draft: acc.autoAlias ? "" : acc.alias,
-          proxyDraft: acc.proxyUrl ?? "",
-          proxyRelayModeDraft: acc.proxyViaRelay ? "relay" : acc.proxySkipSystemProxy ? "none" : "system",
-          proxyRelayUrlDraft: acc.proxyRelayUrl ?? "",
-          proxyPoolIdDraft: acc.proxyPoolId ?? "",
-          proxyPoolNodeIdDraft: acc.proxyPoolNodeId ?? "",
-          timezoneDraft: acc.timezone ?? "",
-          cookieDraft: "",
-          lightweightChat: Boolean(acc.lightweightChat),
-        });
+        await openPkAccountEdit(acc);
       }
     });
   });
@@ -30787,6 +31147,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#ext-agent-cancel-edit-btn")?.addEventListener("click", () => {
     if (modal.kind !== "external-agents" || modal.saving) return;
+    iosSheetDirty = false;
     modal.editingId = null;
     modal.nameDraft = "";
     modal.baseUrlDraft = "";
@@ -30852,6 +31213,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         enableComputerUse: currentModal.enableComputerUseDraft,
       });
       if (saved && modal === currentModal) {
+        iosSheetDirty = false;
         currentModal.editingId = null;
         currentModal.nameDraft = "";
         currentModal.baseUrlDraft = "";
@@ -30926,6 +31288,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       });
     });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-pk-avatar-choice]").forEach(btn=>btn.addEventListener("click",()=>{
+    if((modal.kind!=="rename"&&modal.kind!=="add")||modal.saving||modal.avatarProcessing)return;
+    const choice=btn.dataset.pkAvatarChoice??"";
+    if(choice&&!avatarDataUrl(choice))return;
+    modal.avatarDraft=choice;
+    iosSheetDirty=true;
+    render();
+  }));
+  document.querySelector("#pk-avatar-upload")?.addEventListener("click",()=>document.querySelector<HTMLInputElement>("#pk-avatar-file")?.click());
+  document.querySelector<HTMLInputElement>("#pk-avatar-file")?.addEventListener("change",async(event)=>{
+    const file=(event.target as HTMLInputElement).files?.[0];
+    const editing=modal;
+    if(!file||(editing.kind!=="rename"&&editing.kind!=="add")||editing.saving||editing.avatarProcessing)return;
+    editing.avatarProcessing=true;
+    try {
+      const choice=await prepareAvatar(file);
+      if(modal===editing){editing.avatarDraft=choice;editing.error=undefined;iosSheetDirty=true;}
+    } catch { if(modal===editing)editing.error=t("无法读取头像，请选择受支持的图片（16 MB 以内）。"); }
+    finally { editing.avatarProcessing=false;if(modal===editing)render(); }
+  });
+
   const handleCloseModalClick = async () => {
     if (isModalCloseBlocked(modal)) return;
     await closeCurrentModal();
@@ -30938,7 +31321,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector("#modal-confirm-btn")?.addEventListener("click", async () => {
     const currentModal = modal;
     if (currentModal.kind === "add" || currentModal.kind === "rename") {
-      if (currentModal.saving) return;
+      if (currentModal.saving || currentModal.avatarProcessing) return;
       const supportsProxy = supportsAccountProxy(state.platform);
       const alias = currentModal.draft.trim();
       const proxyPoolId = supportsProxy ? currentModal.proxyPoolIdDraft.trim() : undefined;
@@ -31035,7 +31418,21 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
               ? (currentModal.proxyRelayUrlDraft ?? "").trim()
               : ""
             : undefined;
-        saved = currentModal.kind === "add"
+        // Changing only a local avatar must never touch cookies, aliases or
+        // proxy settings in the account-session manager.
+        const old=currentModal.kind==="rename"?currentModal.account:null;
+        const avatarOnly=Boolean(state.platform==="ios"&&old&&currentModal.avatarDraft!==undefined
+          &&alias===(old.autoAlias?"":old.alias)
+          &&currentModal.proxyDraft.trim()===(old.proxyUrl??"")
+          &&currentModal.proxyPoolIdDraft.trim()===(old.proxyPoolId??"")
+          &&currentModal.proxyPoolNodeIdDraft.trim()===(old.proxyPoolNodeId??"")
+          &&currentModal.proxyRelayModeDraft===(old.proxyViaRelay?"relay":old.proxySkipSystemProxy?"none":"system")
+          &&(currentModal.proxyRelayUrlDraft??"").trim()===(old.proxyRelayUrl??"")
+          &&timezone===(old.timezone??"")
+          &&Boolean(currentModal.lightweightChat)===Boolean(old.lightweightChat)&&!rawCookies);
+        const previousAccountIds = currentModal.kind==="add"
+          ? new Set((snapshot?.accounts??state.accounts).map(a=>a.uuid)) : null;
+        saved = avatarOnly ? true : currentModal.kind === "add"
           ? await callCommand("add_account", {
             providerId: currentModal.providerId,
             alias,
@@ -31073,6 +31470,24 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             uuid: currentModal.account.uuid,
             enabled: Boolean(currentModal.lightweightChat),
           });
+        }
+        if(saved&&currentModal.kind==="add"&&state.platform==="ios"&&currentModal.avatarDraft&&previousAccountIds){
+          // The backend generates the profile UUID. Bind only to the unique
+          // newly-created account, never by alias alone or to an existing login.
+          const newProviderId=currentModal.providerId;
+          const candidates=(snapshot?.accounts??[]).filter(a=>a.providerId===newProviderId&&!previousAccountIds.has(a.uuid));
+          const created=candidates.length===1?candidates[0]:undefined;
+          try {
+            if(!created)throw new Error("New account not uniquely identified");
+            writeAvatar(created,currentModal.avatarDraft);
+          } catch {
+            // Creation succeeded: do not present a retry that creates a duplicate.
+            if(snapshot)snapshot.notice=t("账号已创建，头像未保存，可长按账号重新选择。");
+          }
+        }
+        if(saved&&currentModal.kind==="rename"&&state.platform==="ios"&&currentModal.avatarDraft!==undefined){
+          try { writeAvatar(currentModal.account,currentModal.avatarDraft); }
+          catch { currentModal.error=t("头像保存失败，请检查本机存储空间。");saved=false; }
         }
         if (saved && currentModal.kind === "rename" && rawCookies) {
           saved = await callCommand("import_account_cookies", {
@@ -32090,6 +32505,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       render();
     });
   });
+  document.querySelector<HTMLSelectElement>("#pk-dash-provider-select")?.addEventListener("change", (event) => {
+    if (modal.kind !== "dashboard") return;
+    const next = (event.currentTarget as HTMLSelectElement).value || "all";
+    dashboardProviderFilter = next;
+    modal.providerFilter = next;
+    render();
+  });
   document.querySelectorAll<HTMLButtonElement>("[data-dash-provider]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (modal.kind !== "dashboard") return;
@@ -32106,8 +32528,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.refreshingAll = true;
     render();
     try {
-      snapshot = await invoke<ManagerSnapshot>("trigger_quota_sync");
-    } catch {
+      if(state.platform==="ios"){
+        const result=await invoke<{snapshot:ManagerSnapshot;refreshed:AccountKey[];failed:AccountKey[];cuePending:number}>("refresh_dashboard_quotas");
+        acceptSnapshot(result.snapshot);
+        if(modal===cur){
+          cur.refreshFailedKeys=result.failed.map(k=>`${k.providerId}:${k.uuid}`);
+          const n=result.refreshed.length,fail=result.failed.length;
+          cur.refreshMessage=t("额度查询：{0} 个成功，{1} 个失败",n,fail)+(result.cuePending?(" · "+t("Cue 正在后台同步")):"");
+        }
+      }else{
+        snapshot = await invoke<ManagerSnapshot>("trigger_quota_sync");
+      }
+    } catch(err) {
+      if(modal===cur)cur.refreshMessage=t("额度刷新未完成：{0}",tBackend(String(err)));
     } finally {
       dashboardRefreshingAll = false;
       if (modal === cur) {
@@ -33526,6 +33959,25 @@ async function bootstrap(): Promise<void> {
   syncAndroidDocumentZoom(clampUiZoomPercent(snapshot.settings.uiZoomPercent));
   applyTheme();
   applyAppearance();
+  if(snapshot.platform==="ios"&&!hasSavedLanguage()) {
+    if(snapshot.accounts.length===0) {
+      const root=document.getElementById("app");
+      if(root){
+        firstLaunchLanguagePending=true;
+        // The welcome screen is a valid painted application, not a hung
+        // bootstrap; leave it visible until the user chooses a language.
+        (window as unknown as {__maamAppMounted?:boolean}).__maamAppMounted=true;
+        const picked=chooseInitialLanguage(root,getLanguage());
+        requestAnimationFrame(()=>requestAnimationFrame(()=>void invoke<void>("mark_manager_ui_painted").catch(()=>{})));
+        setLanguage(await picked);
+        firstLaunchLanguagePending=false;
+      }
+    }else{
+      // Existing data without an explicit preference: keep the current
+      // language on upgrades rather than interrupting the saved session.
+      setLanguage(getLanguage());
+    }
+  }
   await withBootTimeout(syncNativeLanguage(), 2000, "syncNativeLanguage").catch(() => {});
   syncViewModeFromSnapshot(snapshot);
   if (snapshot.platform === "ios") { mobileTab = "window"; iosPrimaryTab = "window"; mobileGroupListOpen = true; restoreIosWindow(snapshot); }
@@ -33548,6 +34000,15 @@ async function bootstrap(): Promise<void> {
           "--ios-vv-top",
           `${Math.max(0, Math.round(vv.offsetTop))}px`
         );
+        if(snapshot?.platform==="ios"&&activeEl?.closest(".inline-modal:not(.direct-fullscreen-overlay) .modal-card")){
+          requestAnimationFrame(()=>{
+            if(document.activeElement!==activeEl||!activeEl.isConnected)return;
+            const card=activeEl.closest<HTMLElement>(".modal-card");
+            if(!card)return;
+            const r=activeEl.getBoundingClientRect(),bounds=card.getBoundingClientRect();
+            if(r.bottom>bounds.bottom-16||r.top<bounds.top+22)activeEl.scrollIntoView({block:"nearest",inline:"nearest"});
+          });
+        }
       } else {
         document.documentElement.classList.remove("ios-kb-open");
         document.documentElement.style.removeProperty("--ios-vv-height");
@@ -34564,6 +35025,15 @@ function bindImChannelEvents(): void {
   if(snapshot?.platform!=="ios")return;
   mobileTab="window"; iosPrimaryTab="window"; mobileGroupListOpen=true;
   iosChooserOpen=false; iosDrawerOpen=true; iosDrawerAdvanced=false; render();
+};
+
+(window as unknown as { __maamOpenManagerDrawer?: () => void }).__maamOpenManagerDrawer = () => {
+  if(snapshot?.platform!=="ios"||modal.kind!=="none"||iosChooserOpen||mobileQuickMenuOpen||iosWindowSwitching||snapshot.conflicts.length)return;
+  iosDrawerOpen=true;iosDrawerAdvanced=false;render();
+};
+(window as unknown as { __maamCloseIosWindowSwitcher?: () => void }).__maamCloseIosWindowSwitcher = () => {
+  if(snapshot?.platform!=="ios")return;
+  iosDrawerOpen=false;iosDrawerAdvanced=false;render();
 };
 
 void bootstrap();

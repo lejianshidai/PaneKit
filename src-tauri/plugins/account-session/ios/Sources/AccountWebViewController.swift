@@ -246,6 +246,13 @@ final class AccountSessionCoordinator {
     lock.unlock()
   }
 
+  @MainActor func applyUiAppearance() {
+    lock.lock()
+    let vc = controllerRef
+    lock.unlock()
+    vc?.applyUiAppearance()
+  }
+
   func attachController(_ vc: AccountWebViewController) {
     lock.lock()
     controllerRef = vc
@@ -557,7 +564,7 @@ private final class PaneLoadingGlyph: UIView {
     }
     let sheen = CAGradientLayer()
     sheen.frame = CGRect(x:-46,y:0,width:42,height:43)
-    sheen.colors = [UIColor.clear.cgColor, UIColor.label.withAlphaComponent(0.085).cgColor, UIColor.clear.cgColor]
+    sheen.colors = [UIColor.clear.cgColor, UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.085).cgColor, UIColor.clear.cgColor]
     sheen.startPoint = CGPoint(x:0,y:0.4)
     sheen.endPoint = CGPoint(x:1,y:0.6)
     sheen.name = "pk-sheen"
@@ -592,17 +599,22 @@ final class PaneWindowLoadingCover: UIView {
   private static var bridgeID = UUID()
   private static var observedSwitch = false
 
+  static func refreshAppearance() {
+    bridge?.overrideUserInterfaceStyle = AccountSessionAppearance.style
+  }
+
   init() {
     super.init(frame: .zero)
+    overrideUserInterfaceStyle = AccountSessionAppearance.style
     backgroundColor = .secondarySystemBackground
     accessibilityViewIsModal = true
-    caption.text = AccountSessionLanguage.text("正在打开窗口", "Opening window")
+    caption.text = AccountSessionLanguage.text("正在打开窗口", "Opening window", "ウィンドウを開いています", "창을 여는 중")
     caption.textColor = .secondaryLabel
     caption.font = .preferredFont(forTextStyle: .subheadline)
     caption.adjustsFontForContentSizeCategory = true
     caption.textAlignment = .center
     caption.numberOfLines = 0
-    retry.setTitle(AccountSessionLanguage.text("重试", "Retry"), for: .normal)
+    retry.setTitle(AccountSessionLanguage.text("重试", "Retry", "再試行", "다시 시도"), for: .normal)
     retry.isHidden = true
     retry.addAction(UIAction { [weak self] _ in self?.retryAction?() }, for: .touchUpInside)
     let stack = UIStackView(arrangedSubviews: [indicator, caption, retry])
@@ -634,7 +646,7 @@ final class PaneWindowLoadingCover: UIView {
   func showRetry(_ action: @escaping () -> Void) {
     indicator.stopMotion()
     caption.alpha = 1
-    caption.text = AccountSessionLanguage.text("窗口暂未加载，轻点重试", "The window is taking longer. Tap to retry.")
+    caption.text = AccountSessionLanguage.text("窗口暂未加载，轻点重试", "The window is taking longer. Tap to retry.", "読み込みに時間がかかっています。タップして再試行。", "로드에 시간이 걸립니다. 탭하여 다시 시도하세요.")
     retryAction = action
     retry.isHidden = false
   }
@@ -657,7 +669,7 @@ final class PaneWindowLoadingCover: UIView {
     bridgeID = id
     observedSwitch = false
     let cover = PaneWindowLoadingCover()
-    cover.overrideUserInterfaceStyle = style
+    cover.overrideUserInterfaceStyle = AccountSessionAppearance.style == .unspecified ? style : AccountSessionAppearance.style
     cover.frame = window.bounds
     cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     window.addSubview(cover)
@@ -816,6 +828,647 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   private static let maxJsDownloadBytes: Int64 = 256 * 1024 * 1024
 
+  private static var localizedMuseRemoteTouchScript: String {
+    "window.__pkAppLanguage = '\(AccountSessionLanguage.language)';\n" + museRemoteTouchScript
+  }
+
+  // Scoped input adapter for Muse's streamed browser, including remote subframes.
+  private static let museRemoteTouchScript = #"""
+(() => {
+  "use strict";
+  if (window.__pkMuseTouchInstalled) return;
+  window.__pkMuseTouchInstalled = true;
+  const host = location.hostname.toLowerCase();
+  const remoteHost = /(?:^|\.)(?:metaaivm\.com|ecto1usercontent\.com|metaaiusercontent\.com|browserbase\.com|novnc\.com|livekit\.cloud|e2b\.(?:dev|app)|daytona\.io|meta-agents-apps\.workers\.dev|d2wd4rtwmj1kpu\.cloudfront\.net)$/.test(host);
+  const primaryHost = /(?:^|\.)(?:muse\.ai|museai\.com|hatch\.ai|meta\.ai)$/.test(host);
+  const remoteFrame = window.parent !== window && /\b(?:muse\.ai|museai\.com|hatch\.ai|meta\.ai)(?:[/:]|$)/i.test(document.referrer || "");
+  // Don't alter unrelated websites, auth popups or standard web controls.
+  if (!primaryHost && !remoteHost && !remoteFrame) return;
+  const marker = '[id*="novnc" i],[class*="novnc" i],[data-testid*="remote-browser" i],[data-testid*="remote-desktop" i],[data-testid*="browser-screen" i],[data-testid*="browser-view" i],[data-testid*="screencast" i],[aria-label*="remote screen" i],[aria-label*="remote desktop" i],[aria-label*="browser preview" i]';
+  const screenSelector = 'canvas,video,img,[role="application"],iframe,[style*="background-image"]' + "," + marker;
+  const visible = el => {
+    const rect = el.getBoundingClientRect();
+    return rect.width >= 160 && rect.height >= 140 && rect.bottom > 0 && rect.right > 0 &&
+      rect.top < innerHeight && rect.left < innerWidth;
+  };
+  const text = el => (el?.textContent || "").trim().replace(/\s+/g, " ");
+  const userControls = el => /^(停止|stop|중지)$/i.test(text(el)) || /^(完成|done|finish|完了|終了|완료)$/i.test(text(el));
+  let currentToolbar = null;
+  let remoteMode = false;
+  let screens = new Set();
+  const style = document.createElement("style");
+  style.textContent = `
+    [data-pk-remote-active], [data-pk-remote-active] *, [data-pk-remote-touch], [data-pk-remote-touch] * { cursor: none !important; }
+    [data-pk-remote-keyboard] [hidden] { display: none !important; }
+    [data-pk-remote-cursor] { visibility: hidden !important; pointer-events: none !important; }
+    [data-pk-remote-fit] { margin-top: var(--pk-fit-margin) !important; clip-path: inset(var(--pk-fit-top) 0 0 0) !important; }
+    [data-pk-remote-gap] { height: 0 !important; min-height: 0 !important; max-height: 0 !important; padding: 0 !important; margin: 0 !important; overflow: hidden !important; }
+    [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
+    [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
+    [data-pk-remote-row] { padding-block: 3px !important; margin-block: 0 !important; row-gap: 3px !important; min-height: 0 !important; }
+    [data-pk-remote-header-fit] { display: flex !important; flex-flow: row nowrap !important; align-items: center !important; gap: 6px !important; height: auto !important; min-height: 0 !important; padding-block: 6px !important; margin-block: 0 !important; }
+    [data-pk-remote-header-fit][data-pk-remote-header-main] { padding-block: 0 !important; }
+    [data-pk-remote-header-main] { flex: 1 1 0 !important; min-width: 0 !important; }
+    [data-pk-remote-header-label] { flex: 1 1 0 !important; min-width: 0 !important; overflow-wrap: anywhere !important; }
+    [data-pk-remote-header-actions] { display: flex !important; flex-flow: row nowrap !important; align-items: center !important; flex: 0 0 auto !important; gap: 4px !important; width: auto !important; min-width: 0 !important; }
+    [data-pk-remote-header-action] { flex: 0 0 auto !important; width: auto !important; min-width: 44px !important; min-height: 44px !important; padding-inline: 7px !important; white-space: nowrap !important; font-size: 13px !important; }
+    [data-pk-remote-header-close] { flex: 0 0 44px !important; width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; margin: 0 !important; padding: 0 !important; display: flex !important; align-items: center !important; justify-content: center !important; }
+    [data-pk-remote-tabs] { padding-block: 2px !important; margin-block: 0 !important; min-height: 44px !important; }
+  `;
+  function attachStyle() {
+    if (!style.isConnected && document.documentElement) document.documentElement.appendChild(style);
+  }
+  function findToolbar() {
+    if (!primaryHost) return null;
+    // Match the actual takeover heading, then locate its smallest container
+    // with both independent Stop and Done controls. Never hide either action.
+    const candidates = document.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div');
+    for (const heading of candidates) {
+      if (heading.childElementCount > 0 || !/^(全由你掌控|由你掌控|你已接管|あなたが操作中|操作を引き継ぎました|직접 제어 중|사용자가 제어 중|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(heading))) continue;
+      let box = heading.parentElement;
+      for (let depth=0; box && depth<6; depth++, box=box.parentElement) {
+        const controls = [...box.querySelectorAll('button,[role="button"]')].filter(userControls);
+        if (controls.some(el=>/^(完成|done|finish|完了|終了|완료)$/i.test(text(el)))) {
+          const r = box.getBoundingClientRect();
+          if (r.height > 0 && r.top < innerHeight*.5 && r.height < innerHeight*.48) return box;
+          break;
+        }
+      }
+    }
+    return null;
+  }
+  // The service may move its close (X) button into a separate flex row
+  // when Stop is present. Keep the original elements/handlers, but fit
+  // the title, Stop, Done and X on the same line. Never touch tab-close.
+  const headerFitAttrs=["data-pk-remote-header-fit","data-pk-remote-header-main","data-pk-remote-header-label","data-pk-remote-header-actions","data-pk-remote-header-action","data-pk-remote-header-close"];
+  function clearHeaderFit(){
+    for(const a of headerFitAttrs)for(const el of document.querySelectorAll("["+a+"]"))el.removeAttribute(a);
+  }
+  const closeControl=el=>{
+    if(el.closest('[role="tab"],[role="tablist"]'))return false;
+    const t=text(el),label=[el.getAttribute("aria-label"),el.getAttribute("title"),el.getAttribute("data-testid")].filter(Boolean).join(" ");
+    return /^[×✕✖✗x]$/i.test(t)||/^(?:close|dismiss|关闭|关闭窗口|閉じる|닫기)(?:$|[ -])|(?:^|[-_])(?:close|dismiss)(?:$|[-_])/i.test(label)||
+      (!t&&Boolean(el.querySelector('svg.lucide-x,svg[data-lucide="x"],svg[data-icon="x"],svg[data-icon="close"]')));
+  };
+  function fitHeader(toolbar){
+    if(innerWidth>600)return;
+    const done=[...toolbar.querySelectorAll('button,[role="button"]')].find(el=>/^(完成|done|finish|完了|終了|완료)$/i.test(text(el)));
+    if(!done)return;
+    const heading=[...toolbar.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div')].find(el=>el.childElementCount===0&&/^(全由你掌控|由你掌控|你已接管|あなたが操作中|操作を引き継ぎました|직접 제어 중|사용자가 제어 중|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(el)));
+    if(!heading)return;
+    let root=toolbar;
+    for(let i=0;root&&root!==document.body&&i<4;i++,root=root.parentElement){
+      if(root.querySelector('canvas,video,iframe,[role="tablist"],[role="tab"]'))break;
+      const r=root.getBoundingClientRect();
+      if(r.height>220||r.width<innerWidth*.65)break;
+      const buttons=[...root.querySelectorAll('button,[role="button"]')];
+      const visibleButtons=buttons.filter(el=>{const b=el.getBoundingClientRect();return b.width>0&&b.height>0;});
+      let closes=visibleButtons.filter(closeControl);
+      // Some builds ship an unlabeled icon as the only item on the
+      // overflow row. Move this same small control, not its handler.
+      if(!closes.length){
+        const dr=done.getBoundingClientRect();
+        closes=visibleButtons.filter(el=>{
+          const b=el.getBoundingClientRect();
+          return !text(el)&&!el.closest('[role="tab"],[role="tablist"]')&&Boolean(el.querySelector("svg"))&&
+            b.top>=dr.bottom-4&&b.width<=70&&b.height<=70&&!el.getAttribute("aria-label")&&!el.getAttribute("title");
+        });
+      }
+      if(closes.length!==1)continue;
+      const close=closes[0],actions=buttons.filter(userControls);
+      const branch=(ancestor,el)=>{while(el&&el.parentElement!==ancestor)el=el.parentElement;return el;};
+      const titleBranch=branch(root,heading),doneBranch=branch(root,done),closeBranch=branch(root,close);
+      if(!titleBranch||!doneBranch||!closeBranch)continue;
+      // Only flatten a close-only wrapper, never other page controls.
+      if(closeBranch!==doneBranch&&closeBranch!==titleBranch&&
+        (buttons.some(b=>b!==close&&closeBranch.contains(b))||text(closeBranch)!==text(close)))continue;
+      if(closeBranch===titleBranch&&closeBranch!==doneBranch)continue;
+      const parts=new Set([titleBranch,doneBranch,closeBranch,...actions.map(a=>branch(root,a))]);
+      if([...root.children].some(el=>!parts.has(el)&&getComputedStyle(el).display!=="none"))continue;
+      const mark=(el,a)=>el.setAttribute("data-pk-remote-header-"+a,"");
+      mark(root,"fit");
+      // A nested main row can contain the title and action group.
+      let row=titleBranch===doneBranch?titleBranch:root;
+      for(let d=0;row&&d<5;d++){
+        const label=branch(row,heading),action=branch(row,done);
+        if(!label||!action)break;
+        if(label===action){mark(row,"main");row=label;continue;}
+        if(row!==root){mark(row,"fit");mark(row,"main");}
+        mark(label,"label");
+        if(action!==done)mark(action,"actions");
+        break;
+      }
+      for(const action of actions)mark(action,"action");
+      if(closeBranch!==doneBranch&&closeBranch!==titleBranch){
+        if(closeBranch!==close)mark(closeBranch,"close");
+        mark(close,"close");
+      }else mark(close,"close");
+      return;
+    }
+  }
+  function compactToolbar(box) {
+    box.setAttribute("data-pk-remote-toolbar","");
+    // Compact inner layout rows, not buttons, text or the streamed screen.
+    for (const el of [...box.children,...[...box.children].flatMap(n=>[...n.children])]) {
+      if (!el.matches("div,section,header") || el.querySelector("canvas,video,iframe") || el.matches("button,[role=button]")) continue;
+      const css = getComputedStyle(el);
+      if (/flex|grid/.test(css.display)) el.setAttribute("data-pk-remote-row","");
+    }
+    const bottom=box.getBoundingClientRect().bottom;
+    for (const tabs of document.querySelectorAll('[role="tablist"]')) {
+      const r=tabs.getBoundingClientRect();
+      if (r.top>=bottom-4 && r.top<=bottom+90 && r.height<=110) tabs.setAttribute("data-pk-remote-tabs","");
+    }
+  }
+  // Fit a real streamed surface, not the browser page itself. Detect a
+  // uniform top letterbox from the source's pixels (on-device only) or
+  // from the element's explicit contain geometry. Never stretch the media.
+  let fitted=null, fitCandidate=null, fitRetry=0, fitTimer=0;
+  function restoreFit(){
+    if(fitted?.box){fitted.box.removeAttribute("data-pk-remote-fit");fitted.box.style.removeProperty("--pk-fit-top");fitted.box.style.removeProperty("--pk-fit-margin");}
+    fitted=null;fitCandidate=null;
+  }
+  const fitSize=el=>el.tagName==="VIDEO"?[el.videoWidth,el.videoHeight]:el.tagName==="IMG"?[el.naturalWidth,el.naturalHeight]:[el.width,el.height];
+  function measureLetterbox(el){
+    const r=el.getBoundingClientRect(),css=getComputedStyle(el),[w,h]=fitSize(el);
+    if(!w||!h||r.width<innerWidth*.70||r.height<180||r.top>innerHeight*.6)return 0;
+    let renderedW=r.width,renderedH=r.height,above=0;
+    if(css.objectFit==="contain"||css.objectFit==="scale-down"){
+      const scale=Math.min(r.width/w,r.height/h,css.objectFit==="scale-down"?1:Infinity);
+      renderedW=w*scale;renderedH=h*scale;
+      if(renderedW<r.width-3)return 0; // don't guess horizontal letterbox
+      const pos=css.objectPosition.trim().split(/\s+/)[1]||"50%";
+      const ratio=pos==="center"?.5:pos==="top"?0:pos==="bottom"?1:/^\d+(?:\.\d+)?%$/.test(pos)?parseFloat(pos)/100:NaN;
+      if(!Number.isFinite(ratio))return 0;
+      above=Math.max(0,r.height-renderedH)*ratio;
+    }else if(css.objectFit==="cover"||css.objectFit==="none")return 0;
+    let pixels=0;
+    try{
+      const maxSource=Math.min(Math.floor(h*.22),Math.ceil(112*h/renderedH));
+      if(maxSource>4){
+        const sample=document.createElement("canvas");
+        sample.width=96;sample.height=Math.min(112,maxSource);
+        const ctx=sample.getContext("2d",{willReadFrequently:true});
+        if(ctx){
+          ctx.drawImage(el,0,0,w,maxSource,0,0,sample.width,sample.height);
+          const bytes=ctx.getImageData(0,0,sample.width,sample.height).data;
+          let edge=0;
+          const rowStats=y=>{
+            let black=0,light=0;
+            for(let x=0;x<96;x++){
+              const i=(y*96+x)*4;
+              if(bytes[i+3]>245 && Math.max(bytes[i],bytes[i+1],bytes[i+2])<=18)black++;
+              if(bytes[i+3]>245 && Math.min(bytes[i],bytes[i+1],bytes[i+2])>=60)light++;
+            }
+            return {black,light};
+          };
+          // Allow at most two cursor/edge pixels; a real dark page or toolbar
+          // with content isn't a letterbox. Require a clear bright boundary.
+          while(edge<sample.height&&rowStats(edge).black>=94)edge++;
+          const visibleAfter=edge>0&&edge+6<sample.height&&Array.from({length:6},(_,i)=>rowStats(edge+i).light).filter(n=>n>=65).length>=4;
+          if(visibleAfter)pixels=edge*maxSource/sample.height*renderedH/h;
+        }
+      }
+    }catch(_){} // Tainted cross-origin frames are never read or blindly cropped.
+    const amount=Math.round(above+pixels);
+    return amount>=8&&amount<=Math.min(105,r.height*.24)?amount:0;
+  }
+  function fitWrapper(el,toolbar){
+    const r=el.getBoundingClientRect();let box=el;
+    for(let p=el.parentElement,depth=0;p&&p!==document.body&&depth<4;p=p.parentElement,depth++){
+      const a=p.getBoundingClientRect();
+      if(toolbar&&p.contains(toolbar)||p.querySelector("button,input,textarea,[role=tablist],a")||
+         Math.abs(a.width-r.width)>3||Math.abs(a.height-r.height)>3||Math.abs(a.top-r.top)>3||Math.abs(a.left-r.left)>3)break;
+      box=p;
+    }
+    const css=getComputedStyle(box);
+    if(!box.parentElement||css.position==="absolute"||css.position==="fixed"||css.transform!=="none"||css.clipPath!=="none"||css.display==="inline")return null;
+    // Avoid moving only the media if its sibling overlays receive events.
+    if(box===el&&el.parentElement!==document.body&&Array.from(el.parentElement.children).some(s=>s!==el&&visible(s)&&Math.abs(s.getBoundingClientRect().top-r.top)<4))return null;
+    return box;
+  }
+  function applyFit(el,box,amount){
+    const before=el.getBoundingClientRect(),old=getComputedStyle(box),margin=parseFloat(old.marginTop)||0;
+    box.style.setProperty("--pk-fit-top",amount+"px");
+    box.style.setProperty("--pk-fit-margin",(margin-amount)+"px");
+    box.setAttribute("data-pk-remote-fit","");
+    const after=el.getBoundingClientRect();
+    if(Math.abs(after.width-before.width)>1 || Math.abs(after.height-before.height)>1 ||
+       Math.abs(after.left-before.left)>1 || Math.abs(after.top-before.top+amount)>3){
+      box.removeAttribute("data-pk-remote-fit");box.style.removeProperty("--pk-fit-top");box.style.removeProperty("--pk-fit-margin");return false;
+    }
+    fitted={el,box,amount,width:before.width,height:before.height};
+    return true;
+  }
+  function updateFit(toolbar,next){
+    // Never move geometry during active touch/typing; leave the old viewer
+    // alone until a new surface is ready or a real resize occurs.
+    if(fitted){
+      const r=fitted.el.getBoundingClientRect();
+      if(!next.has(fitted.el)||!fitted.box.isConnected||Math.abs(r.width-fitted.width)>2||Math.abs(r.height-fitted.height)>2)restoreFit();
+      else return;
+    }
+    if(!(toolbar||remoteHost||remoteFrame||[...next].some(e=>e.closest(marker))))return;
+    const possible=[...next].filter(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName)&&e.getBoundingClientRect().width>=innerWidth*.70)
+      .sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);
+    for(const el of possible.slice(0,2)){
+      const amount=measureLetterbox(el),box=amount?fitWrapper(el,toolbar):null;
+      if(!box)continue;
+      if(!fitCandidate||fitCandidate.el!==el||Math.abs(fitCandidate.amount-amount)>2){
+        fitCandidate={el,amount,at:performance.now()};return;
+      }
+      if(performance.now()-fitCandidate.at<250)return;
+      if(applyFit(el,box,Math.min(amount,fitCandidate.amount)))return;
+    }
+    fitCandidate=null;
+  }
+  function retryFit(){
+    if(fitTimer||fitRetry>=9)return;
+    fitRetry++;
+    fitTimer=setTimeout(()=>{fitTimer=0;schedule();},fitRetry<5?400:900);
+  }
+  function tidyRemoteChrome(toolbar,next) {
+    // Remove DOM software cursors only. A cursor inside the detected letterbox
+    // disappears with it; do not erase arbitrary remote-page pixels.
+    if (!document.body || !next.size || !(remoteMode || remoteHost || remoteFrame)) return;
+    for(const el of document.querySelectorAll('[data-testid*="cursor" i],[id*="cursor" i],[class*="cursor" i],img[src*="cursor" i],[data-testid*="pointer" i],[id*="pointer" i],[class*="pointer" i],[aria-label*="mouse cursor" i],[title*="mouse cursor" i],svg,img')){
+      if(el.hasAttribute("data-pk-remote-cursor"))continue;
+      const label=[el.id,typeof el.className==="string"?el.className:"",el.getAttribute("data-testid"),el.getAttribute("src"),el.getAttribute("aria-label"),el.getAttribute("title")].join(" ");
+      const r=el.getBoundingClientRect();
+      const css=getComputedStyle(el);
+      const namedCursor=/(?:remote|mouse|vnc|pointer|software)[_-]?cursor|cursor[-_](?:overlay|image|layer)|(?:^|[ /])cursor\.(?:png|svg|gif)/i.test(label);
+      const neutralCursor=/\b(?:cursor|mouse|pointer)\b/i.test(label)&&/^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none";
+      const cornerOverlay=(el.tagName.toLowerCase()==="svg"||el.tagName==="IMG")&&
+        /^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none"&&r.left<=12&&r.top<=innerHeight*.35&&
+        r.width<=42&&r.height<=42&&Number(css.zIndex)>0&&el.getAttribute("aria-hidden")==="true"&&
+        !toolbar?.contains(el)&&!el.closest('[role="tablist"],[role="tab"],[role="img"],[data-pk-remote-keyboard]');
+      if((namedCursor||neutralCursor||cornerOverlay) &&
+         r.width>0&&r.height>0&&r.width<=64&&r.height<=64&&!el.closest('button,a,input,textarea,[contenteditable=true]'))
+        el.setAttribute("data-pk-remote-cursor","");
+    }
+    if(!toolbar)return;
+    // Collapse only DOM-owned empty black spacers exactly between the native
+    // takeover/tabs and the first rendered desktop surface. Never crop canvas,
+    // video or image content or change its aspect ratio/coordinate mapping.
+    const media=[...next].filter(e=>/^(CANVAS|VIDEO|IMG|IFRAME)$/.test(e.tagName)).map(e=>e.getBoundingClientRect()).filter(r=>r.width>innerWidth*.6);
+    if(!media.length)return;
+    const top=Math.min(...media.map(r=>r.top));
+    let above=toolbar.getBoundingClientRect().bottom;
+    for(const tabs of document.querySelectorAll('[role="tablist"]')){const r=tabs.getBoundingClientRect();if(r.top>=above-6&&r.bottom<=top+4)above=Math.max(above,r.bottom);}
+    if(top-above<8||top-above>100)return;
+    for(const el of document.querySelectorAll('div,section')){
+      if(el.childElementCount||text(el)||el.hasAttribute('data-pk-remote-gap')||el.closest('button,a,[role=button]'))continue;
+      const r=el.getBoundingClientRect();
+      if(r.width<innerWidth*.8||r.height<8||r.height>100||r.top<above-4||r.bottom>top+4)continue;
+      const bg=getComputedStyle(el).backgroundColor;
+      if(/^rgb\(\s*(?:0|[1-9]|1[0-9]),\s*(?:0|[1-9]|1[0-9]),\s*(?:0|[1-9]|1[0-9])\s*\)$/.test(bg))el.setAttribute('data-pk-remote-gap','');
+    }
+  }
+  function update() {
+    attachStyle();
+    const toolbar=findToolbar();
+    if(currentToolbar!==toolbar){
+      for(const old of document.querySelectorAll("[data-pk-remote-toolbar],[data-pk-remote-row],[data-pk-remote-tabs]")){
+        old.removeAttribute("data-pk-remote-toolbar");old.removeAttribute("data-pk-remote-row");old.removeAttribute("data-pk-remote-tabs");
+      }
+      clearHeaderFit();currentToolbar=toolbar;fitRetry=0;
+    }
+    if (toolbar && !toolbar.hasAttribute("data-pk-remote-toolbar")) compactToolbar(toolbar);
+    if(toolbar)fitHeader(toolbar);
+    remoteMode=Boolean(toolbar);
+    const next=new Set();
+    for(const el of document.querySelectorAll(screenSelector)){
+      if(!visible(el) || el.closest("button,a,input,textarea,[contenteditable=true]") || (toolbar && toolbar.contains(el)))continue;
+      const explicit=Boolean(el.closest(marker));
+      // An image needs an explicit remote-view marker; arbitrary images and
+      // normal reading pages must retain the original native scroll behavior.
+      if (el.tagName==="IMG" && !explicit && !remoteMode && !remoteHost && !remoteFrame) continue;
+      if(el.tagName==="IFRAME" && !explicit && !remoteMode)continue;
+      if(el.tagName!=="CANVAS" && el.tagName!=="VIDEO" && el.tagName!=="IMG" && el.tagName!=="IFRAME" && !explicit && el.getAttribute("role")!=="application" && !remoteMode)continue;
+      if (el.tagName==="VIDEO" && el.controls && !explicit) continue;
+      if(!explicit && !remoteMode && !remoteHost && !remoteFrame)continue;
+      next.add(el);
+      el.setAttribute("data-pk-remote-touch","");
+    }
+    for(const old of screens)if(!next.has(old))old.removeAttribute("data-pk-remote-touch");
+    if([...next].some(el=>!screens.has(el)&&/^(VIDEO|CANVAS|IMG)$/.test(el.tagName)))fitRetry=0;
+    screens=next;
+    tidyRemoteChrome(toolbar,next);
+    if(!gesture&&!pinch&&(!keyboardEntry||document.activeElement!==keyboardEntry)){
+      updateFit(toolbar,next);
+      if(!fitted&&next.size&&(toolbar||remoteHost||remoteFrame||[...next].some(e=>e.closest(marker))))retryFit();
+    }
+    syncKeyboardControls();
+  }
+  let queued=false,lastScan=0;
+  // A changing remote frame or chat message must not cause repeated DOM
+  // measurements. Input itself stays independent of this slower scan.
+  const schedule=()=>{
+    if(queued)return;
+    queued=true;
+    const delay=Math.max(0,250-(Date.now()-lastScan));
+    setTimeout(()=>requestAnimationFrame(()=>{queued=false;lastScan=Date.now();update();}),delay);
+  };
+  const observer=new MutationObserver(schedule);
+  observer.observe(document,{childList:true,subtree:true});
+  document.addEventListener("DOMContentLoaded",schedule,{once:true});
+  window.addEventListener("resize",()=>{clearHeaderFit();if(!gesture&&!pinch){restoreFit();fitRetry=0;}schedule();},{passive:true});
+  document.addEventListener("loadeddata",()=>{fitRetry=0;schedule();},true);
+  document.addEventListener("load",e=>{if(e.target?.tagName==="IMG"){fitRetry=0;schedule();}},true);
+  schedule();
+
+  // The viewer is a remote desktop. Do not send mouse-down until we
+  // know it was a tap; otherwise the remote browser begins selecting text.
+  // Handle Pointer Events first (including WKWebView's compatibility
+  // mouse stream), with Touch Events as a fallback on older viewers.
+  let gesture=null, blockedUntil=0, replaying=false, multi=false, lastTap=null;
+  let pendingWheel=null,wheelFrame=0;
+  const blockedControl='button,a,input,textarea,select,[contenteditable=true],[role=button],[role=tab]';
+  const clippedHit=(el,rect,x,y)=>hit(rect,x,y)&&(!fitted||!(el===fitted.box||el===fitted.el||fitted.box.contains(el))||y>=fitted.box.getBoundingClientRect().top+fitted.amount);
+  const hit=(rect,x,y)=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
+  const targetFor=(target,x,y)=>{
+    if(!target?.closest || target.closest(blockedControl) || target.closest("[data-pk-remote-keyboard]") || currentToolbar?.contains(target))return null;
+    let screen=target.closest("[data-pk-remote-touch]");
+    if(screen && screens.has(screen)&&clippedHit(screen,screen.getBoundingClientRect(),x,y))return target;
+    // Some streamed viewers put a transparent input overlay over canvas,
+    // video or image; pointer events hit that overlay, not the media node.
+    for(const el of screens){
+      if(el.tagName==="IFRAME" || !el.isConnected)continue;
+      const r=el.getBoundingClientRect();
+      if(clippedHit(el,r,x,y) && (el.parentElement?.contains(target) || (remoteMode && r.width>innerWidth*.55)))return target;
+    }
+    return null;
+  };
+  // Streamed desktops expose pixels, not editable DOM inputs. Provide an
+  // on-device keyboard bridge only while the remote viewer is available.
+  // Never read or forward text from ordinary website input/auth fields.
+  let keyboardTarget=null, keyboardBar=null, keyboardEntry=null, keyboardToggle=null, keyboardClose=null, pendingKeyboardFocus=null;
+  let composing=false, forwardedComposition="", compositionAt=0, forwardingKey=false;
+  const keyboardLang=()=>String(window.__pkAppLanguage||document.documentElement?.lang||navigator.language||"en").split("-")[0].toLowerCase();
+  const keyboardText=(zh,en,ja,ko)=>({zh,en,ja,ko}[keyboardLang()]||en);
+  const keyboardLabel=()=>keyboardText("远程键盘","Remote keyboard","リモートキーボード","원격 키보드");
+  function keyPair(key,target=keyboardTarget,code="",shiftKey=false,ctrlKey=false,altKey=false,metaKey=false){
+    if(!target?.isConnected||typeof KeyboardEvent!=="function")return;
+    const legacy={Enter:13,Backspace:8,Tab:9,Escape:27,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
+    const keyCode=legacy[key]??(key.length===1?key.toUpperCase().charCodeAt(0):0);
+    const mapped=code||(/^[a-z]$/i.test(key)?"Key"+key.toUpperCase():/^\d$/.test(key)?"Digit"+key:key===" "?"Space":legacy[key]?key:"");
+    forwardingKey=true;
+    try{
+      for(const type of ["keydown","keyup"]){
+        const event=new KeyboardEvent(type,{key,code:mapped,shiftKey,ctrlKey,altKey,metaKey,bubbles:true,cancelable:true,composed:true});
+        try{Object.defineProperties(event,{keyCode:{get:()=>keyCode},which:{get:()=>keyCode}});}catch(_){}
+        target.dispatchEvent(event);
+      }
+    }finally{forwardingKey=false;}
+  }
+  function sendText(value){
+    if(!keyboardTarget?.isConnected || typeof value!=="string")return;
+    for(const ch of value)keyPair(ch==="\n"?"Enter":ch);
+  }
+  function hideKeyboard(){
+    if(keyboardEntry===document.activeElement)keyboardEntry.blur();
+    if(keyboardEntry){keyboardEntry.value="";keyboardEntry.hidden=true;}
+    if(keyboardClose)keyboardClose.hidden=true;
+    if(keyboardToggle)keyboardToggle.hidden=false;
+    composing=false;forwardedComposition="";
+  }
+  function showKeyboard(target){
+    if(!target?.isConnected||!keyboardEntry)return;
+    keyboardTarget=target;
+    keyboardEntry.hidden=false;
+    keyboardClose.hidden=false;
+    keyboardToggle.hidden=true;
+    keyboardEntry.focus({preventScroll:true});
+  }
+  function syncKeyboardControls(){
+    if(!document.body)return;
+    const candidates=[...screens].filter(e=>e.tagName!=="IFRAME"&&e.isConnected);
+    const active=Boolean(candidates.length&&(remoteMode||remoteHost||remoteFrame));
+    document.documentElement?.toggleAttribute("data-pk-remote-active",Boolean(screens.size&&(remoteMode||remoteHost||remoteFrame)));
+    if(!active){if(keyboardBar){hideKeyboard();keyboardBar.remove();keyboardBar=keyboardEntry=keyboardToggle=keyboardClose=null;}keyboardTarget=null;return;}
+    if(!keyboardTarget?.isConnected)keyboardTarget=candidates.find(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName))||candidates[0];
+    if(keyboardBar?.isConnected)return;
+    keyboardBar=document.createElement("div");keyboardBar.setAttribute("data-pk-remote-keyboard","");
+    keyboardBar.style.cssText="position:fixed;z-index:2147483000;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 22px);font:14px system-ui;pointer-events:none;";
+    keyboardToggle=document.createElement("button");keyboardToggle.type="button";keyboardToggle.textContent="⌨";keyboardToggle.setAttribute("aria-label",keyboardLabel());keyboardToggle.title=keyboardLabel();
+    const buttonCSS="pointer-events:auto;color:#123453;background:#f5f8fced;border:1px solid #536f9a70;border-radius:13px;min-width:44px;height:44px;box-shadow:0 2px 8px #0003;font:600 21px system-ui;padding:0 10px;";
+    keyboardToggle.style.cssText=buttonCSS;
+    keyboardEntry=document.createElement("textarea");keyboardEntry.rows=1;keyboardEntry.hidden=true;keyboardEntry.setAttribute("aria-label",keyboardLabel());
+    keyboardEntry.placeholder=keyboardText("远程输入…","Type remotely…","リモート入力…","원격 입력…");keyboardEntry.inputMode="text";keyboardEntry.autocomplete="off";keyboardEntry.autocapitalize="off";keyboardEntry.spellcheck=false;
+    keyboardEntry.style.cssText="pointer-events:auto;width:min(210px,62vw);font:16px system-ui;color:#172c45;background:#f5f8fc;border:1px solid #536f9a70;border-radius:12px;height:44px;padding:9px;box-sizing:border-box;resize:none;";
+    keyboardClose=document.createElement("button");keyboardClose.type="button";keyboardClose.textContent="×";keyboardClose.hidden=true;keyboardClose.setAttribute("aria-label",keyboardText("收起键盘","Hide keyboard","キーボードを閉じる","키보드 닫기"));keyboardClose.style.cssText=buttonCSS;
+    keyboardBar.append(keyboardToggle,keyboardEntry,keyboardClose);document.body.appendChild(keyboardBar);
+    for(const type of ["pointerdown","pointerup","mousedown","mouseup","click","touchstart","touchend"]){
+      keyboardBar.addEventListener(type,e=>e.stopPropagation());
+    }
+    keyboardToggle.addEventListener("click",()=>showKeyboard(keyboardTarget));
+    keyboardClose.addEventListener("click",hideKeyboard);
+    keyboardEntry.addEventListener("blur",()=>{if(!composing)hideKeyboard();});
+    // The textarea accepts the user's actual iOS IME. Only committed text
+    // is forwarded to the viewer and is immediately cleared locally.
+    keyboardEntry.addEventListener("compositionstart",()=>{composing=true;forwardedComposition="";});
+    keyboardEntry.addEventListener("compositionend",e=>{composing=false;const value=e.data||keyboardEntry.value||"";if(value){sendText(value);forwardedComposition=value;compositionAt=Date.now();}keyboardEntry.value="";});
+    keyboardEntry.addEventListener("input",e=>{
+      if(composing||e.isComposing)return;
+      const value=e.data??keyboardEntry.value;
+      if(forwardedComposition===value&&(e.inputType==="insertCompositionText"||Date.now()-compositionAt<80)){forwardedComposition="";keyboardEntry.value="";return;}
+      if(e.inputType==="deleteContentBackward")keyPair("Backspace");
+      else if(e.inputType==="insertLineBreak"||e.inputType==="insertParagraph")keyPair("Enter");
+      else if(value)sendText(value);
+      forwardedComposition="";keyboardEntry.value="";
+    });
+  }
+  window.addEventListener("keydown",e=>{
+    if(forwardingKey||e.target!==keyboardEntry)return;
+    e.stopImmediatePropagation();
+    if(composing||e.isComposing||e.key==="Process")return;
+    if(/^(Enter|Backspace|Delete|Tab|Escape|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/.test(e.key)||e.ctrlKey||e.metaKey||e.altKey){
+      e.preventDefault();keyPair(e.key,keyboardTarget,e.code,e.shiftKey,e.ctrlKey,e.altKey,e.metaKey);
+    }
+  },true);
+  window.addEventListener("keyup",e=>{if(!forwardingKey&&e.target===keyboardEntry)e.stopImmediatePropagation();},true);
+  function likelyRemoteText(target,x,y){
+    // Prefer actual remote-cursor/ARIA hints; for bitmap-only Chrome use
+    // a narrow address-bar band. Other text fields use the keyboard button.
+    if(!keyboardEntry)return false;
+    if(/^(text|vertical-text)$/.test(target.style?.cursor||getComputedStyle(target).cursor||"")||target.closest('[data-input-focused="true"],[data-remote-input="true"],[class~="cursor-text"]'))return true;
+    for(const el of screens){
+      if(!/^(CANVAS|VIDEO|IMG)$/.test(el.tagName))continue;
+      const r=el.getBoundingClientRect();
+      if(!clippedHit(el,r,x,y)||r.width<160)continue;
+      const top=r.top+(fitted?.el===el?fitted.amount:0);
+      if(x>=r.left+r.width*.21&&x<=r.left+r.width*.91&&y>=top+r.width*.065&&y<=top+r.width*.18)return true;
+    }
+    return false;
+  }
+  const stop=e=>{
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const emitWheel=(target,x,y,dx,dy,ctrlKey=false)=>{
+    if(!target?.isConnected)return;
+    target.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,composed:true,view:window,
+      clientX:x,clientY:y,deltaMode:0,ctrlKey,
+      deltaX:Math.max(-220,Math.min(220,dx)),deltaY:Math.max(-220,Math.min(220,dy))}));
+  };
+  const flushWheel=()=>{
+    if(wheelFrame){cancelAnimationFrame(wheelFrame);wheelFrame=0;}
+    const p=pendingWheel;pendingWheel=null;
+    if(p)emitWheel(p.target,p.x,p.y,p.dx,p.dy,p.ctrlKey);
+  };
+  const queueWheel=(target,x,y,dx,dy,ctrlKey=false)=>{
+    if(pendingWheel && (pendingWheel.target!==target || pendingWheel.ctrlKey!==ctrlKey))flushWheel();
+    if(!pendingWheel)pendingWheel={target,x,y,dx:0,dy:0,ctrlKey};
+    Object.assign(pendingWheel,{x,y});pendingWheel.dx+=dx;pendingWheel.dy+=dy;
+    if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{wheelFrame=0;flushWheel();});
+  };
+  const begin=(e,source,id,x,y)=>{
+    // A newly opened viewer can be interactive before the deferred DOM scan.
+    if(!screens.size && Date.now()-lastScan>=100){lastScan=Date.now();update();}
+    const target=targetFor(e.target,x,y);
+    if(!target)return false;
+    blockedUntil=Date.now()+800;
+    gesture={source,id,target,x,y,startX:x,startY:y,started:Date.now(),scrolling:false};
+    stop(e);return true;
+  };
+  const move=(e,x,y)=>{
+    const g=gesture;
+    if(!g || !g.target.isConnected){gesture=null;return;}
+    stop(e);
+    if(!g.scrolling && Math.hypot(x-g.startX,y-g.startY)<7)return;
+    const dx=g.x-x,dy=g.y-y;
+    if(!g.scrolling){g.scrolling=true;emitWheel(g.target,x,y,dx,dy);}
+    else queueWheel(g.target,x,y,dx,dy);
+    g.x=x;g.y=y;
+    blockedUntil=Date.now()+800;
+  };
+  const tap=(g,x,y)=>{
+    // Replay normal desktop event order on the original viewer's input
+    // target, only after lift. A stationary long press is a context click.
+    if(!g.target.isConnected)return;
+    const long=Date.now()-g.started>=550,button=long?2:0,buttons=long?2:1;
+    const double=!long && lastTap && lastTap.target===g.target && Date.now()-lastTap.at<320 && Math.hypot(lastTap.x-x,lastTap.y-y)<18;
+    lastTap=long||double?null:{target:g.target,x,y,at:Date.now()};
+    replaying=true;
+    try{
+      const opts={bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y,button,detail:double?2:1};
+      const pointer={...opts,pointerId:1,pointerType:"mouse",isPrimary:true,width:1,height:1};
+      if(typeof PointerEvent==="function")g.target.dispatchEvent(new PointerEvent("pointerdown",{...pointer,buttons,pressure:.5}));
+      g.target.dispatchEvent(new MouseEvent("mousedown",{...opts,buttons}));
+      if(typeof PointerEvent==="function")g.target.dispatchEvent(new PointerEvent("pointerup",{...pointer,buttons:0,pressure:0}));
+      g.target.dispatchEvent(new MouseEvent("mouseup",{...opts,buttons:0}));
+      g.target.dispatchEvent(new MouseEvent(long?"contextmenu":"click",{...opts,buttons:0}));
+      if(double)g.target.dispatchEvent(new MouseEvent("dblclick",{...opts,buttons:0}));
+    }finally{replaying=false;}
+    keyboardTarget=g.target;
+    if(!long&&likelyRemoteText(g.target,x,y)){
+      // iOS opens its keyboard most reliably inside the trusted touchend.
+      if(g.source==="pointer")pendingKeyboardFocus={target:g.target,at:Date.now()};
+      else showKeyboard(g.target);
+    }else if(keyboardEntry&&document.activeElement===keyboardEntry&&!long)hideKeyboard();
+  };
+  const end=(e,x,y,cancelled=false)=>{
+    const g=gesture;gesture=null;
+    if(!g)return;
+    stop(e);flushWheel();blockedUntil=Date.now()+800;
+    if(!cancelled && !g.scrolling && !multi)tap(g,x,y);
+    else lastTap=null;
+  };
+  const options={capture:true,passive:false};
+  const isTouchPointer=e=>e.pointerType==="touch" || e.pointerType==="pen" ||
+    (e.pointerType==="mouse" && (e.sourceCapabilities?.firesTouchEvents || navigator.maxTouchPoints>0));
+  window.addEventListener("pointerdown",e=>{
+    if(replaying || !isTouchPointer(e) || e.button>0)return;
+    if(gesture && !e.isPrimary){multi=true;end(e,gesture.x,gesture.y,true);return;}
+    if(!e.isPrimary)return;
+    multi=false;begin(e,"pointer",e.pointerId,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointermove",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)move(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointerup",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)end(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointercancel",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)end(e,e.clientX,e.clientY,true);
+  },options);
+  let pinch=null;
+  const distance=ts=>Math.hypot(ts[0].clientX-ts[1].clientX,ts[0].clientY-ts[1].clientY);
+  const center=ts=>({x:(ts[0].clientX+ts[1].clientX)/2,y:(ts[0].clientY+ts[1].clientY)/2});
+  window.addEventListener("touchstart",e=>{
+    if(replaying)return;
+    if(e.touches.length===2){
+      const c=center(e.touches);
+      const target=gesture?.target || targetFor(e.target,c.x,c.y);
+      if(!target)return;
+      if(gesture)end(e,gesture.x,gesture.y,true);
+      multi=true;pinch={target,...c,d:distance(e.touches)};
+      stop(e);return;
+    }
+    if(e.touches.length!==1){if(pinch){flushWheel();pinch=null;multi=true;stop(e);}return;}
+    if(gesture?.source==="pointer"){stop(e);return;}
+    multi=false;const t=e.touches[0];
+    begin(e,"touch",t.identifier,t.clientX,t.clientY);
+  },options);
+  window.addEventListener("touchmove",e=>{
+    if(pinch && e.touches.length===2){
+      stop(e);
+      const c=center(e.touches),d=distance(e.touches);
+      if(Math.abs(d-pinch.d)>2)queueWheel(pinch.target,c.x,c.y,0,(pinch.d-d)*2,true);
+      else queueWheel(pinch.target,c.x,c.y,pinch.x-c.x,pinch.y-c.y);
+      Object.assign(pinch,c,{d});return;
+    }
+    if(pinch || multi){if(pinch || targetFor(e.target,e.touches[0]?.clientX,e.touches[0]?.clientY))stop(e);return;}
+    if(!gesture)return;
+    if(gesture.source==="pointer"){stop(e);return;}
+    if(gesture.source==="touch" && e.touches.length===1){
+      const t=e.touches[0];if(t.identifier===gesture.id)move(e,t.clientX,t.clientY);
+    }
+  },options);
+  window.addEventListener("touchend",e=>{
+    if(pendingKeyboardFocus){
+      const p=pendingKeyboardFocus;pendingKeyboardFocus=null;
+      if(!pinch&&!multi&&Date.now()-p.at<500)showKeyboard(p.target);
+    }
+    if(pinch || multi){
+      if(pinch)stop(e);
+      flushWheel();pinch=null;if(!e.touches.length)multi=false;
+      blockedUntil=Date.now()+800;return;
+    }
+    if(gesture?.source==="touch"){
+      const t=e.changedTouches?.[0];end(e,t?.clientX??gesture.x,t?.clientY??gesture.y);
+    }else if(gesture?.source==="pointer" || (Date.now()<blockedUntil && targetFor(e.target,e.changedTouches?.[0]?.clientX,e.changedTouches?.[0]?.clientY)))stop(e);
+  },options);
+  window.addEventListener("touchcancel",e=>{
+    pendingKeyboardFocus=null;
+    if(gesture)end(e,gesture.x,gesture.y,true);
+    flushWheel();pinch=null;multi=false;
+  },options);
+  // Mouse-only fallback for WebKit/viewers that supply only mouse input.
+  window.addEventListener("mousedown",e=>{
+    if(!replaying && !gesture && Date.now()>=blockedUntil && navigator.maxTouchPoints>0 && e.button===0)begin(e,"mouse",0,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("mousemove",e=>{
+    if(!replaying && gesture?.source==="mouse")move(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("mouseup",e=>{
+    if(!replaying && gesture?.source==="mouse")end(e,e.clientX,e.clientY);
+  },options);
+  // Older remote viewers may only see compatibility mouse events; prevent
+  // these from reaching the remote app after a handled touch/pointer stream.
+  for(const type of ["mousedown","mousemove","mouseup","click","dblclick","contextmenu","selectstart","dragstart"]){
+    window.addEventListener(type,e=>{
+      if(replaying)return;
+      const target=targetFor(e.target,e.clientX,e.clientY);
+      if(!target)return;
+      if(gesture || pinch || Date.now()<blockedUntil){
+        stop(e);
+      }
+    },options);
+  }
+})();
+"""#
+
   private static let downloadBridgeScript = #"""
 (() => {
   try {
@@ -951,8 +1604,28 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     fatalError("init(coder:) has not been implemented")
   }
 
+  func applyUiAppearance() {
+    let style = AccountSessionAppearance.style
+    overrideUserInterfaceStyle = style
+    if isViewLoaded {
+      view.backgroundColor = UIColor.systemBackground
+      contentContainer.backgroundColor = UIColor.systemBackground
+      windowLoadingCover?.overrideUserInterfaceStyle = style
+      updateFloatingBallAppearance()
+      setNeedsStatusBarAppearanceUpdate()
+    }
+  }
+
+  override var preferredStatusBarStyle: UIStatusBarStyle {
+    let selected = AccountSessionAppearance.style
+    if selected == .dark { return .lightContent }
+    if selected == .light { return .darkContent }
+    return .default
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    applyUiAppearance()
     setupUI()
     let accountSwitcherGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleAccountSwitcherSwipe(_:)))
     accountSwitcherGesture.edges = .right
@@ -962,6 +1635,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    applyUiAppearance()
     PaneWindowLoadingCover.finishBridge(animated: false)
     if pendingDismiss {
       pendingDismiss = false
@@ -1104,30 +1778,62 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     contentContainer.addGestureRecognizer(firstContentTouch)
   }
 
+  private let floatingBallDiameter: CGFloat = 46
+  private let floatingBallEdgeInset: CGFloat = 6
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if isViewLoaded, previousTraitCollection?.hasDifferentColorAppearance(comparedTo: traitCollection) ?? true {
+      updateFloatingBallAppearance()
+    }
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     let safe = view.safeAreaLayoutGuide.layoutFrame
-    let diameter: CGFloat = 46
-    let x = ballOnRight ? safe.maxX - 9 : safe.minX + 9
+    let diameter = floatingBallDiameter
+    let edgeOffset = diameter / 2 + floatingBallEdgeInset
+    let x = ballOnRight ? safe.maxX - edgeOffset : safe.minX + edgeOffset
     let y = min(safe.maxY - diameter/2 - 12, max(safe.minY + diameter/2 + 12, safe.minY + safe.height * ballY))
     floatingBall.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
-    floatingBall.center = ballCenter ?? CGPoint(x: x, y: y)
+    let target = ballCenter ?? CGPoint(x: x, y: y)
+    floatingBall.center = CGPoint(x: min(safe.maxX - edgeOffset, max(safe.minX + edgeOffset, target.x)),
+                                  y: min(safe.maxY - diameter/2 - 12, max(safe.minY + diameter/2 + 12, target.y)))
+    floatingBall.layer.shadowPath = UIBezierPath(ovalIn: floatingBall.bounds).cgPath
   }
 
-  private func installFloatingBall() {
+  private func updateFloatingBallAppearance() {
+    // Keep a clear glass sphere with a visible contrast ring in both themes.
+    let style = AccountSessionAppearance.style
+    let dark = style == .dark || (style == .unspecified && traitCollection.userInterfaceStyle == .dark)
     var config: UIButton.Configuration
     if #available(iOS 26.0, *) {
       config = .glass()
     } else {
       config = .plain()
       config.background.visualEffect = UIBlurEffect(style: .systemMaterial)
-      config.background.cornerRadius = 23
+      config.background.cornerRadius = floatingBallDiameter / 2
     }
     config.cornerStyle = .capsule
-    config.baseForegroundColor = .label
+    config.image = nil
+    config.contentInsets = .zero
+    config.baseForegroundColor = dark ? .white : UIColor(red: 0.09, green: 0.22, blue: 0.35, alpha: 1)
     floatingBall.configuration = config
-    floatingBall.accessibilityLabel = AccountSessionLanguage.text("窗口操作", "Window actions")
-    floatingBall.alpha = 0.69
+    floatingBall.alpha = 1
+    floatingBall.layer.cornerRadius = floatingBallDiameter / 2
+    floatingBall.layer.masksToBounds = false
+    floatingBall.layer.backgroundColor = (dark ? UIColor(white: 0.11, alpha: 0.80) : UIColor(white: 1, alpha: 0.78)).cgColor
+    floatingBall.layer.borderColor = (dark ? UIColor.white.withAlphaComponent(0.50) : UIColor(white: 0.16, alpha: 0.44)).cgColor
+    floatingBall.layer.borderWidth = 1
+    floatingBall.layer.shadowColor = UIColor.black.cgColor
+    floatingBall.layer.shadowOpacity = dark ? 0.45 : 0.25
+    floatingBall.layer.shadowRadius = 6
+    floatingBall.layer.shadowOffset = CGSize(width: 0, height: 2)
+  }
+
+  private func installFloatingBall() {
+    updateFloatingBallAppearance()
+    floatingBall.accessibilityLabel = AccountSessionLanguage.text("窗口操作", "Window actions", "ウィンドウ操作", "창 작업")
     floatingBall.addAction(UIAction { [weak self] _ in self?.showWindowControls() }, for: .touchUpInside)
     let drag = UIPanGestureRecognizer(target: self, action: #selector(moveFloatingBall(_:)))
     floatingBall.addGestureRecognizer(drag)
@@ -1141,8 +1847,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       ballStart = floatingBall.center
     case .changed:
       let delta = gesture.translation(in: view)
-      ballCenter = CGPoint(x: min(safe.maxX-23,max(safe.minX+23,ballStart.x+delta.x)),
-                           y: min(safe.maxY-35,max(safe.minY+35,ballStart.y+delta.y)))
+      let edgeOffset = floatingBallDiameter / 2 + floatingBallEdgeInset
+      let yOffset = floatingBallDiameter / 2 + 12
+      ballCenter = CGPoint(x: min(safe.maxX-edgeOffset,max(safe.minX+edgeOffset,ballStart.x+delta.x)),
+                           y: min(safe.maxY-yOffset,max(safe.minY+yOffset,ballStart.y+delta.y)))
       view.setNeedsLayout()
       view.layoutIfNeeded()
     case .ended, .cancelled:
@@ -1169,9 +1877,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     capturedTypedIdentity = ""
     staleResetDone = false
     hasConfirmedAuth = false
-    backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back"), for: .normal)
-    reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh"), for: .normal)
-    popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close"), for: .normal)
+    backButton.setTitle(AccountSessionLanguage.text("← 返回", "← Back", "← 戻る", "← 뒤로"), for: .normal)
+    reloadButton.setTitle(AccountSessionLanguage.text("刷新", "Refresh", "更新", "새로 고침"), for: .normal)
+    popupCloseButton.setTitle(AccountSessionLanguage.text("关闭弹窗", "Close", "ポップアップを閉じる", "팝업 닫기"), for: .normal)
     titleLabel.text = AccountSessionLanguage.localizeTitle("\(spec.providerName) · \(spec.alias)")
 
     closePopupWebView()
@@ -1186,7 +1894,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     guard let uuid = UUID(uuidString: spec.uuid) else {
       AccountSessionCoordinator.shared.emitSessionFailed(
         spec: spec,
-        reason: AccountSessionLanguage.text("iOS 多资料隔离初始化失败", "Failed to initialize iOS isolated profile")
+        reason: AccountSessionLanguage.text("iOS 多资料隔离初始化失败", "Failed to initialize iOS isolated profile", "iOS の独立プロファイルを初期化できませんでした", "iOS 독립 프로필을 초기화하지 못했습니다")
       )
       dismissSafely()
       return
@@ -1199,7 +1907,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         guard let proxyCfg = Self.buildHttpConnectProxyConfig(raw: proxyRaw) else {
           AccountSessionCoordinator.shared.emitSessionFailed(
             spec: spec,
-            reason: AccountSessionLanguage.text("iOS WebView 无法应用账号代理", "iOS WebView could not apply the account proxy")
+            reason: AccountSessionLanguage.text("iOS WebView 无法应用账号代理", "iOS WebView could not apply the account proxy", "iOS WebView でアカウントのプロキシを適用できません", "iOS WebView에서 계정 프록시를 적용할 수 없습니다")
           )
           dismissSafely()
           return
@@ -1213,7 +1921,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       if let proxyRaw = spec.proxyUrl, !proxyRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         AccountSessionCoordinator.shared.emitSessionFailed(
           spec: spec,
-          reason: AccountSessionLanguage.text("网页账号代理需要 iOS 17 或更新版本", "Web account proxies require iOS 17 or later")
+          reason: AccountSessionLanguage.text("网页账号代理需要 iOS 17 或更新版本", "Web account proxies require iOS 17 or later", "Web アカウントのプロキシは iOS 17 以降が必要です", "웹 계정 프록시에는 iOS 17 이상이 필요합니다")
         )
         dismissSafely()
         return
@@ -1236,12 +1944,19 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
     config.userContentController.add(WeakScriptMessageProxy(self), name: "diehaoDesktop")
     config.userContentController.add(WeakScriptMessageProxy(self), name: "maamDownload")
-    config.userContentController.addUserScript(
-      WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-    )
+    if spec.providerId != "perplexity" {
+      config.userContentController.addUserScript(
+        WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+      )
+    }
     config.userContentController.addUserScript(
       WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     )
+    if spec.providerId == "muse" {
+      config.userContentController.addUserScript(
+        WKUserScript(source: Self.localizedMuseRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+      )
+    }
     if let tzScript = spec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       config.userContentController.addUserScript(
         WKUserScript(source: tzScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -1320,8 +2035,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
     }
 
-    probeTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in
-      self?.runProbeTick()
+    if spec.providerId != "perplexity" {
+      probeTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in self?.runProbeTick() }
     }
   }
 
@@ -1421,8 +2136,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     let reqArrStr = String(data: reqData, encoding: .utf8) ?? "[\"\"]"
     let payload: [String: Any] = [
       "ok": false,
-      "hostName": AccountSessionLanguage.text("本机", "Local"),
-      "summaryText": AccountSessionLanguage.text("用户已拒绝在远程电脑执行该操作", "User declined remote desktop action"),
+      "hostName": AccountSessionLanguage.text("本机", "Local", "このデバイス", "이 기기"),
+      "summaryText": AccountSessionLanguage.text("用户已拒绝在远程电脑执行该操作", "User declined remote desktop action", "ユーザーがリモート操作を拒否しました", "사용자가 원격 작업을 거부했습니다"),
     ]
     let payloadData = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
     let payloadStr = String(data: payloadData, encoding: .utf8) ?? "{}"
@@ -1465,18 +2180,18 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         return
       }
       let alert = UIAlertController(
-        title: AccountSessionLanguage.text("确认远程执行电脑操作", "Confirm Remote Desktop Action"),
+        title: AccountSessionLanguage.text("确认远程执行电脑操作", "Confirm Remote Desktop Action", "リモートコンピュータの操作を確認", "원격 컴퓨터 작업 확인"),
         message: parsed.summary,
         preferredStyle: .alert
       )
       alert.addAction(UIAlertAction(
-        title: AccountSessionLanguage.text("拒绝", "Deny"),
+        title: AccountSessionLanguage.text("拒绝", "Deny", "拒否", "거부"),
         style: .cancel
       ) { [weak self] _ in
         self?.notifyDesktopActionRejected(requestId: requestId)
       })
       alert.addAction(UIAlertAction(
-        title: AccountSessionLanguage.text("允许执行", "Allow"),
+        title: AccountSessionLanguage.text("允许执行", "Allow", "実行を許可", "실행 허용"),
         style: .destructive
       ) { _ in
         AccountSessionCoordinator.shared.emitDesktopActionRequested(
@@ -1519,7 +2234,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     floatingBall.isHidden = expanded
     let tabs = DiehaoTabBar()
     windowDock = tabs
-    tabs.configure(labels:[AccountSessionLanguage.text("账号","Accounts"),AccountSessionLanguage.text("窗口","Window"),AccountSessionLanguage.text("设置","Settings")],selected:1)
+    tabs.configure(labels:[AccountSessionLanguage.text("账号", "Accounts", "アカウント", "계정"),AccountSessionLanguage.text("窗口", "Window", "ウィンドウ", "창"),AccountSessionLanguage.text("设置", "Settings", "設定", "설정")],selected:1)
     tabs.onPick = { [weak self] index in
       if index == 1 { self?.showWindowControls(expanded:false) }
       else { self?.leaveWindow(settings:index == 2) }
@@ -1552,12 +2267,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     column.addArrangedSubview(tools)
     tools.widthAnchor.constraint(equalTo:column.widthAnchor).isActive = true
     tools.heightAnchor.constraint(equalToConstant:46).isActive = true
-    func item(_ row:UIStackView, _ cn:String, _ en:String, _ icon:String, _ action:@escaping (AccountWebViewController)->Void) {
+    func item(_ row:UIStackView, _ cn:String, _ en:String, _ ja:String, _ ko:String, _ icon:String, _ action:@escaping (AccountWebViewController)->Void) {
       var c = UIButton.Configuration.plain()
       if #available(iOS 26.0, *) { c = .glass() }
       else { c.background.visualEffect = UIBlurEffect(style:.systemMaterial) }
       c.cornerStyle = .capsule
-      c.title = AccountSessionLanguage.text(cn,en)
+      c.title = AccountSessionLanguage.text(cn,en,ja,ko)
       c.image = UIImage(systemName:icon)
       c.imagePlacement = .leading
       c.imagePadding = 4
@@ -1576,12 +2291,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       },for:.touchUpInside)
       row.addArrangedSubview(button)
     }
-    item(tools,"返回","Back","arrow.uturn.backward") { vc in
+    item(tools,"返回","Back","戻る","뒤로","arrow.uturn.backward") { vc in
       if let web = vc.mainWebView, vc.popupContainer.isHidden, web.canGoBack { web.goBack() }
       else { vc.handleBackTapped() }
     }
-    item(tools,"刷新","Reload","arrow.clockwise") { $0.handleReloadTapped() }
-    item(tools,"切号","Switch","person.2") { $0.openSwitcher() }
+    item(tools,"刷新","Reload","更新","새로 고침","arrow.clockwise") { $0.handleReloadTapped() }
+    item(tools,"切号","Switch","切り替え","계정 전환","person.2") { $0.openSwitcher() }
     if expanded && !UIAccessibility.isReduceMotionEnabled {
       column.transform = CGAffineTransform(translationX:0,y:32)
       UIView.animate(withDuration:0.2) { column.transform = .identity }
@@ -1589,8 +2304,17 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   }
 
   @objc private func handleAccountSwitcherSwipe(_ recognizer: UIScreenEdgePanGestureRecognizer) {
-    guard recognizer.state == .ended, recognizer.translation(in:view).x < -44, !floatingBall.isHidden else { return }
-    openSwitcher()
+    let distance = -recognizer.translation(in:view).x
+    switch recognizer.state {
+    case .began:
+      guard !floatingBall.isHidden,popupContainer.isHidden,presentedViewController == nil,!isBeingDismissed else { return }
+      if NativeManagerChrome.beginWindowDrawer(self) { NativeManagerChrome.updateWindowDrawer(self,distance:distance) }
+    case .changed:
+      NativeManagerChrome.updateWindowDrawer(self,distance:distance)
+    case .ended,.cancelled,.failed:
+      NativeManagerChrome.endWindowDrawer(self,distance:distance,velocity:-recognizer.velocity(in:view).x,cancelled:recognizer.state != .ended)
+    default: break
+    }
   }
 
   private func openSwitcher() {
@@ -1629,7 +2353,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     resumePresenter = nil
     showWindowControls(expanded:false)
     probeTimer?.invalidate()
-    probeTimer = Timer.scheduledTimer(withTimeInterval:1.1,repeats:true) { [weak self] _ in self?.runProbeTick() }
+    if currentSpec.providerId != "perplexity" {
+      probeTimer = Timer.scheduledTimer(withTimeInterval:1.1,repeats:true) { [weak self] _ in self?.runProbeTick() }
+    }
     host.present(self,animated:false)
     return true
   }
@@ -1758,16 +2484,19 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       return
     }
     if AccountSessionCoordinator.shared.isGoogleOAuthHost(url) && !currentSpec.allowedHosts.contains("*") {
+      if currentSpec.providerId == "perplexity" {
+        if webView === popupWebView { closePopupWebView() }
+        showPerplexityLoginHint()
+        decisionHandler(.cancel)
+        return
+      }
       if currentSpec.providerId != "muse" {
         if webView === popupWebView {
           closePopupWebView()
         }
         AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
           spec: currentSpec,
-          reason: AccountSessionLanguage.text(
-            "iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie",
-            "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies."
-          ),
+          reason: AccountSessionLanguage.text("iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie", "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies.", "iOS の内蔵画面では Google OAuth に未対応です。Chrome でログインして Cookie をインポートしてください。", "iOS 내장 화면에서는 Google OAuth를 지원하지 않습니다. Chrome에서 로그인한 후 쿠키를 가져오세요."),
           url: url.absoluteString
         )
         decisionHandler(.cancel)
@@ -1879,10 +2608,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
           }
           AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
             spec: self.currentSpec,
-            reason: AccountSessionLanguage.text(
-              "Google 安全策略禁止内置页授权，请改用邮箱/验证码登录，或在电脑端登录后同步登录态",
-              "Google blocks embedded WebView sign-in. Use email/code login or sync your session from desktop."
-            ),
+            reason: AccountSessionLanguage.text("Google 安全策略禁止内置页授权，请改用邮箱/验证码登录，或在电脑端登录后同步登录态", "Google blocks embedded WebView sign-in. Use email/code login or sync your session from desktop.", "Google のセキュリティポリシーにより埋め込み画面で認証できません。メールまたは確認コードでログインするか、デスクトップでログインしてセッションを同期してください。", "Google 보안 정책으로 내장 화면에서 인증할 수 없습니다. 이메일 또는 인증 코드로 로그인하거나 데스크톱에서 로그인하여 세션을 동기화하세요."),
             url: nil
           )
         }
@@ -1945,10 +2671,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if !committedSent {
       AccountSessionCoordinator.shared.emitSessionFailed(
         spec: currentSpec,
-        reason: AccountSessionLanguage.text(
-          "页面加载失败: \(nsErr.localizedDescription)",
-          "Page load failed: \(nsErr.localizedDescription)"
-        )
+        reason: AccountSessionLanguage.text("页面加载失败: \(nsErr.localizedDescription)", "Page load failed: \(nsErr.localizedDescription)", "ページの読み込み失敗: \(nsErr.localizedDescription)", "페이지 로드 실패: \(nsErr.localizedDescription)")
       )
     }
   }
@@ -1956,13 +2679,13 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   private func showDownloadMessage(title: String, message: String) {
     guard viewIfLoaded?.window != nil, !isBeingDismissed, presentedViewController == nil else { return }
     let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK"), style: .default))
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK", "OK", "확인"), style: .default))
     present(alert, animated: true)
   }
 
   private func showDownloadFailure(_ error: Error) {
     showDownloadMessage(
-      title: AccountSessionLanguage.text("下载失败", "Download failed"),
+      title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
       message: error.localizedDescription
     )
   }
@@ -2083,10 +2806,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         if savedToPhotos {
           self.presentDownloadCompletedAlert(
             destination: destination,
-            message: AccountSessionLanguage.text(
-              "已保存到相册，并备份至「文件」→「PaneKit」→ Downloads：\(filename)",
-              "Saved to Photos and Files → PaneKit → Downloads: \(filename)"
-            )
+            message: AccountSessionLanguage.text("已保存到相册，并备份至「文件」→「PaneKit」→ Downloads：\(filename)", "Saved to Photos and Files → PaneKit → Downloads: \(filename)", "写真と「ファイル」→「PaneKit」→ Downloads に保存しました: \(filename)", "사진 및 파일 → PaneKit → Downloads에 저장했습니다: \(filename)")
           )
         } else {
           IosMediaSaver.presentShareSheet(fileUrl: destination, from: self)
@@ -2096,10 +2816,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       DispatchQueue.main.async { [weak self] in
         self?.presentDownloadCompletedAlert(
           destination: destination,
-          message: AccountSessionLanguage.text(
-            "已保存到「文件」→「PaneKit」→ Downloads：\(filename)",
-            "Saved in Files → PaneKit → Downloads: \(filename)"
-          )
+          message: AccountSessionLanguage.text("已保存到「文件」→「PaneKit」→ Downloads：\(filename)", "Saved in Files → PaneKit → Downloads: \(filename)", "「ファイル」→「PaneKit」→ Downloads に保存しました: \(filename)", "파일 → PaneKit → Downloads에 저장했습니다: \(filename)")
         )
       }
     }
@@ -2108,18 +2825,18 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   private func presentDownloadCompletedAlert(destination: URL, message: String) {
     guard viewIfLoaded?.window != nil, !isBeingDismissed, presentedViewController == nil else { return }
     let alert = UIAlertController(
-      title: AccountSessionLanguage.text("下载完成", "Download complete"),
+      title: AccountSessionLanguage.text("下载完成", "Download complete", "ダウンロード完了", "다운로드 완료"),
       message: message,
       preferredStyle: .alert
     )
     alert.addAction(UIAlertAction(
-      title: AccountSessionLanguage.text("分享 / 存储", "Share / Save"),
+      title: AccountSessionLanguage.text("分享 / 存储", "Share / Save", "共有 / 保存", "공유 / 저장"),
       style: .default
     ) { [weak self] _ in
       guard let self = self else { return }
       IosMediaSaver.presentShareSheet(fileUrl: destination, from: self)
     })
-    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK"), style: .cancel))
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("确定", "OK", "OK", "확인"), style: .cancel))
     present(alert, animated: true)
   }
 
@@ -2170,8 +2887,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         try? session.handle.close()
         try? FileManager.default.removeItem(at: session.fileUrl.deletingLastPathComponent())
         showDownloadMessage(
-          title: AccountSessionLanguage.text("下载失败", "Download failed"),
-          message: AccountSessionLanguage.text("文件超过 256MB 大小限制", "File exceeds 256MB limit")
+          title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+          message: AccountSessionLanguage.text("文件超过 256MB 大小限制", "File exceeds 256MB limit", "ファイルが 256 MB の上限を超えています", "파일이 256MB 제한을 초과했습니다")
         )
         return
       }
@@ -2209,8 +2926,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
       let reason = (dict["reason"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
       showDownloadMessage(
-        title: AccountSessionLanguage.text("下载失败", "Download failed"),
-        message: (reason?.isEmpty == false) ? reason! : AccountSessionLanguage.text("读取下载文件失败", "Failed to read download")
+        title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+        message: (reason?.isEmpty == false) ? reason! : AccountSessionLanguage.text("读取下载文件失败", "Failed to read download", "ダウンロードファイルを読み取れません", "다운로드 파일을 읽을 수 없습니다")
       )
     default:
       break
@@ -2235,8 +2952,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       guard let data else {
         DispatchQueue.main.async {
           self?.showDownloadMessage(
-            title: AccountSessionLanguage.text("下载失败", "Download failed"),
-            message: AccountSessionLanguage.text("无效的数据下载链接", "Invalid data download link")
+            title: AccountSessionLanguage.text("下载失败", "Download failed", "ダウンロード失敗", "다운로드 실패"),
+            message: AccountSessionLanguage.text("无效的数据下载链接", "Invalid data download link", "データのダウンロードリンクが無効です", "데이터 다운로드 링크가 잘못되었습니다")
           )
         }
         return
@@ -2307,12 +3024,13 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
        AccountSessionCoordinator.shared.isGoogleOAuthHost(target),
        !currentSpec.allowedHosts.contains("*"),
        currentSpec.providerId != "muse" {
+      if currentSpec.providerId == "perplexity" {
+        showPerplexityLoginHint()
+        return nil
+      }
       AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
         spec: currentSpec,
-        reason: AccountSessionLanguage.text(
-          "iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie",
-          "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies."
-        ),
+        reason: AccountSessionLanguage.text("iOS 内置窗口暂不支持 Google OAuth，请使用 Chrome 登录后导入 Cookie", "Google OAuth is unavailable in embedded iOS WebView. Sign in via Chrome and import cookies.", "iOS の内蔵画面では Google OAuth に未対応です。Chrome でログインして Cookie をインポートしてください。", "iOS 내장 화면에서는 Google OAuth를 지원하지 않습니다. Chrome에서 로그인한 후 쿠키를 가져오세요."),
         url: target.absoluteString
       )
       return nil
@@ -2328,12 +3046,19 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if !sharesMainContentController {
       configuration.userContentController.removeScriptMessageHandler(forName: "maamDownload")
       configuration.userContentController.add(WeakScriptMessageProxy(self), name: "maamDownload")
-      configuration.userContentController.addUserScript(
-        WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-      )
+      if currentSpec.providerId != "perplexity" {
+        configuration.userContentController.addUserScript(
+          WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+      }
       configuration.userContentController.addUserScript(
         WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
       )
+      if currentSpec.providerId == "muse" {
+        configuration.userContentController.addUserScript(
+          WKUserScript(source: Self.localizedMuseRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
+      }
       if let tzScript = currentSpec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         configuration.userContentController.addUserScript(
           WKUserScript(source: tzScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -2355,7 +3080,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     popupWebView = popup
     popupCommitted = false
     popupDomainLabel.text = navigationAction.request.url?.host.map { "🔒 \($0)" }
-      ?? AccountSessionLanguage.text("登录窗口", "Sign-in window")
+      ?? AccountSessionLanguage.text("登录窗口", "Sign-in window", "ログインウィンドウ", "로그인 창")
     return popup
   }
 
@@ -2381,8 +3106,16 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
   }
 
+  private func showPerplexityLoginHint() {
+    guard presentedViewController == nil else { return }
+    let alert = UIAlertController(title: "Perplexity", message: AccountSessionLanguage.text("内置窗口请使用官网邮箱登录。Google 授权暂不支持。", "Use Perplexity’s email sign-in in this window. Google sign-in is not supported here.", "この画面では Perplexity のメールログインをご利用ください。Google ログインには未対応です。", "이 화면에서는 Perplexity 이메일 로그인을 이용하세요. Google 로그인은 지원하지 않습니다."), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("知道了", "OK", "了解", "확인"), style: .default))
+    present(alert, animated: true)
+  }
+
   private func runProbeTick() {
     let spec = currentSpec
+    guard spec.providerId != "perplexity" else { return }
     guard AccountSessionCoordinator.shared.isCurrent(spec.switchSeq, spec.viewInstanceId) else {
       return
     }
@@ -2518,6 +3251,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     const saveDetail = (detail) => {
       if (!detail || !detail.planLabel) return;
       window.__maamQuotaDetail = detail;
+      window.__pkQuotaObservedSeq = (window.__pkQuotaObservedSeq || 0) + 1;
       try { localStorage.setItem('__maam_cached_quota_detail_v2__', JSON.stringify(detail)); } catch (_) {}
       const rem = typeof detail.planUsedPercent === 'number' ? Math.max(0, Math.min(100, 100 - detail.planUsedPercent)) : null;
       setQuota(detail.planValue || detail.planLabel, rem);
@@ -2597,12 +3331,15 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       const topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
       const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
       let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
-      if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
+      if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && topupBal >= 1000000)) {
         extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || '额外的使用额度';
         if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
           extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
         }
-        extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
+        const absoluteRemaining = typeof topupBal === 'number' && Number.isFinite(topupBal) && topupBal >= 0 &&
+          (topupBal >= 1000000 || (typeof topupTot === 'number' && Number.isFinite(topupTot) && topupTot >= 1000000 && topupBal <= topupTot));
+        extraValue = absoluteRemaining ? '剩余 ' + (topupBal > 0 && topupBal < 100000 ? '<0.001' : (topupBal / 100000000).toFixed(3)) + ' 亿'
+          : topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
         extraSubtext = '从不过期';
       }
       return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
@@ -2857,11 +3594,20 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       return JSON.stringify({ auth: false, loggedOut: false, staleSession: false, typed, email: '', avatar: '', quotaText: '', quotaPct: null, quotaDetail: null });
     }
     let detail = window.__maamQuotaDetail || null;
-    if (!detail) {
+    const muse = host === 'muse.ai' || host.endsWith('.muse.ai');
+    // A manual background quota refresh can be newer than a parked page's
+    // cache. Send only a newly observed Muse network response, never replay it
+    // every 1.1 seconds or re-send localStorage after switching windows.
+    const seq=window.__pkQuotaObservedSeq||0;
+    const freshMuse = muse && seq>0 && seq!==(window.__pkQuotaEmittedSeq||0);
+    if (muse) {
+      if(freshMuse)window.__pkQuotaEmittedSeq=seq;
+      else detail=null;
+    } else if (!detail) {
       try { detail = JSON.parse(localStorage.getItem('__maam_cached_quota_detail_v2__') || 'null'); } catch (_) {}
     }
-    let quotaText = (detail && (detail.planValue || detail.planLabel)) || (window.__maamQuota && window.__maamQuota.text) || '';
-    let quotaPct = detail && typeof detail.planUsedPercent === 'number' ? Math.max(0, 100 - detail.planUsedPercent) : (window.__maamQuota ? window.__maamQuota.pct : null);
+    let quotaText = (detail && (detail.planValue || detail.planLabel)) || (!muse && window.__maamQuota && window.__maamQuota.text) || '';
+    let quotaPct = detail && typeof detail.planUsedPercent === 'number' ? Math.max(0, 100 - detail.planUsedPercent) : (!muse && window.__maamQuota ? window.__maamQuota.pct : null);
     const cands = [];
     if (window.__maamApiEmail) cands.push(window.__maamApiEmail);
     const bm = bodyText.match(re);

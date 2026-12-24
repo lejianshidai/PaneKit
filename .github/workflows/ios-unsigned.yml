@@ -43,14 +43,19 @@ jobs:
             sips -s format png -z "$height" "$width" panekit-logo.jpg --out "$icon" >/dev/null
           done
       - run: npm ci --no-audit --no-fund
+      - name: Verify direct Settings actions and localization
+        run: |
+          node tests/panekit-settings.test.cjs
+          node tests/panekit-muse-touch.test.cjs
+          node tests/panekit-native-theme.test.cjs
       - run: bash scripts/build-ios-ipa.sh
       - name: Verify IPA bundle
         run: |
           mkdir -p delivery
-          cp src-tauri/target/ios/account-manager-ios-unsigned.ipa delivery/PaneKit-V2.7-Unsigned.ipa
+          cp src-tauri/target/ios/account-manager-ios-unsigned.ipa delivery/PaneKit-V2.8.1-Unsigned.ipa
           python3 - <<'PY'
           import zipfile, plistlib
-          with zipfile.ZipFile('delivery/PaneKit-V2.7-Unsigned.ipa') as z:
+          with zipfile.ZipFile('delivery/PaneKit-V2.8.1-Unsigned.ipa') as z:
               assert z.testzip() is None
               plists=[p for p in z.namelist() if p.startswith('Payload/') and p.endswith('.app/Info.plist') and p.count('/')==2]
               assert len(plists)==1,plists
@@ -58,13 +63,14 @@ jobs:
               root=plists[0].rsplit('/',1)[0]
               assert info['CFBundleDisplayName']=='PaneKit'
               assert info['CFBundleIdentifier']=='com.ldjx.accountmanager'
+              assert info['CFBundleShortVersionString']==open('panekit-version.txt').read().strip()
               assert root+'/OPEN_SOURCE_LICENSE.txt' in z.namelist()
               assert not any(p.startswith(root+'/_CodeSignature/') for p in z.namelist())
               print(info['CFBundleIdentifier'],info['CFBundleShortVersionString'])
           PY
           cd delivery
-          shasum -a 256 PaneKit-V2.7-Unsigned.ipa > sha256.txt
+          shasum -a 256 PaneKit-V2.8.1-Unsigned.ipa > sha256.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: PaneKit-V2.7-Unsigned
+          name: PaneKit-V2.8.1-Unsigned
           path: delivery/*

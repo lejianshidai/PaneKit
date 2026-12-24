@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const read=p=>fs.readFileSync(path.resolve(__dirname,'..',p),'utf8');
+const provider=read('src-tauri/src/providers.rs'),accounts=read('src-tauri/src/session_manager/accounts_proxy.rs'),web=read('src-tauri/src/session_manager/webview_lifecycle.rs'),swift=read('src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift'),main=read('src/main.ts'),group=read('src-tauri/src/session_manager/group_chat.rs');
+assert.match(provider,/"muse" \| "hark"[^\n]+"perplexity"/);
+assert.match(provider,/builtin_web_provider\(\s*"perplexity",\s*"Perplexity",\s*"https:\/\/www\.perplexity\.ai\/",\s*&\["perplexity\.ai", "appleid\.apple\.com", "idmsa\.apple\.com"\]/);
+assert.match(accounts,/let uuid = loop \{\s*let candidate = Uuid::new_v4\(\)/);
+assert.match(accounts,/provider_id\.is_perplexity\(\) \|\| parsed_cookie_specs\.is_some\(\) \{\s*AuthState::Unknown/);
+assert.match(swift,/WKWebsiteDataStore\(forIdentifier: uuid\)/);
+assert.match(swift,/guard spec.providerId != "perplexity" else \{ return \}/);
+assert.match(swift,/if spec.providerId != "perplexity" \{\s*config.userContentController.addUserScript/);
+assert.match(swift,/if currentSpec.providerId == "perplexity" \{\s*showPerplexityLoginHint\(\)/);
+assert.match(web,/desktop_bridge_script: if account.provider_id.is_perplexity\(\) \{ None \}/);
+assert.match(group,/!acc.provider_id.is_perplexity\(\)/);
+assert.match(main,/p.id !== "perplexity"/);
+assert.match(main,/perplexity: \{ src: "\/logos\/perplexity.svg"/);
+assert.match(swift,/config.image = nil/);
+console.log('PASS: Perplexity builtin registry, per-UUID persistent store, web-only isolation, no speculative auth/quotas/group, plain floating sphere.');

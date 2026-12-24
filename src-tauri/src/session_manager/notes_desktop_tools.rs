@@ -2923,6 +2923,8 @@ impl SessionManager {
 
       locked.store.accounts[idx].auth_state = if key.provider_id.is_custom() {
         AuthState::Authenticated
+      } else if key.provider_id.is_perplexity() {
+        AuthState::Unknown
       } else {
         AuthState::LoggedOut
       };

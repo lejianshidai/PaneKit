@@ -67,6 +67,10 @@ impl ProviderId {
     self.0 == "gemini"
   }
 
+  pub fn is_perplexity(&self) -> bool {
+    self.0 == "perplexity"
+  }
+
   pub fn is_api(&self) -> bool {
     self.0 == "api"
   }
@@ -83,7 +87,7 @@ impl ProviderId {
   pub fn is_builtin(&self) -> bool {
     matches!(
       self.as_str(),
-      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "instinct" | "grok"
+      "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "instinct" | "grok" | "perplexity"
     )
   }
 
@@ -357,6 +361,12 @@ pub fn builtin_provider_specs() -> Vec<ProviderSpec> {
         "idmsa.apple.com".to_string(),
       ],
     },
+    builtin_web_provider(
+      "perplexity",
+      "Perplexity",
+      "https://www.perplexity.ai/",
+      &["perplexity.ai", "appleid.apple.com", "idmsa.apple.com"],
+    ),
     ProviderSpec {
       info: ProviderInfo {
         id: ProviderId::gemini(),

@@ -699,13 +699,13 @@ impl SessionManager {
     key: AccountKey,
     allow_cold_spawn: bool,
     persist_and_emit: bool,
-  ) -> bool {
+  ) -> Option<bool> {
     if !(key.provider_id.is_muse()
       || key.provider_id.is_hark()
       || key.provider_id.is_xiaodou()
       || key.provider_id.is_dot())
     {
-      return false;
+      return None;
     }
     let (proxy_url, profile_dir, bound_thread_url) = {
       let locked = self.inner.lock().await;
@@ -714,10 +714,10 @@ impl SessionManager {
           && a.uuid == key.uuid
           && a.auth_state == AuthState::Authenticated
       }) else {
-        return false;
+        return None;
       };
       let Ok(proxy) = Self::resolve_account_effective_proxy(&locked.store, acc) else {
-        return false;
+        return None;
       };
       let bound_thread = locked
         .store
@@ -743,7 +743,7 @@ impl SessionManager {
     if cookie_header.trim().is_empty()
       && !(key.provider_id.is_dot() && crate::protocol_dot::has_oauth_credentials(&profile_dir))
     {
-      return false;
+      return None;
     }
 
     let (qt, qp, qd) = if key.provider_id.is_muse() {
@@ -751,21 +751,21 @@ impl SessionManager {
         crate::protocol_client::ProtocolOutcome::Ok(st) => {
           (st.quota_text, st.quota_percent, st.quota_detail)
         }
-        _ => return false,
+        _ => return None,
       }
     } else if key.provider_id.is_hark() {
       match crate::protocol_hark::fetch_account_status(proxy_url.as_ref(), &cookie_header).await {
         crate::protocol_client::ProtocolOutcome::Ok(st) => {
           (st.quota_text, st.quota_percent, st.quota_detail)
         }
-        _ => return false,
+        _ => return None,
       }
     } else if key.provider_id.is_xiaodou() {
       match crate::protocol_xiaodou::fetch_account_status(proxy_url.as_ref(), &cookie_header).await {
         crate::protocol_client::ProtocolOutcome::Ok(st) => {
           (st.quota_text, st.quota_percent, st.quota_detail)
         }
-        _ => return false,
+        _ => return None,
       }
     } else {
       match crate::protocol_dot::resolve_session_info(
@@ -780,12 +780,12 @@ impl SessionManager {
           let _ = bound_thread_url;
           (dq.summary, dq.remaining_percent, dq.detail)
         }
-        _ => return false,
+        _ => return None,
       }
     };
 
     if qt.is_none() && qp.is_none() && qd.is_none() {
-      return false;
+      return None;
     }
     let changed = {
       let mut locked = self.inner.lock().await;
@@ -795,7 +795,7 @@ impl SessionManager {
       let snap = self.get_snapshot().await;
       self.emit_snapshot(app, &snap);
     }
-    changed
+    Some(changed)
   }
 
   pub(crate) async fn refresh_web_accounts_quota_via_api(
@@ -842,7 +842,7 @@ impl SessionManager {
       if idx > 0 {
         tokio::time::sleep(std::time::Duration::from_millis(180)).await;
       }
-      if let Ok(true) = tokio::time::timeout(
+      if let Ok(Some(true)) = tokio::time::timeout(
         std::time::Duration::from_secs(20),
         self.refresh_account_quota_only_inner(app, key, allow_cold_spawn, false),
       )
@@ -864,6 +864,56 @@ impl SessionManager {
         self.emit_snapshot(app, &snap);
       }
     }
+  }
+
+  pub(crate) async fn refresh_dashboard_quotas(
+    self: &Arc<Self>,
+    app: &AppHandle,
+  ) -> Result<serde_json::Value, String> {
+    use futures_util::{stream, StreamExt};
+    // Prevent overlapping refresh waves. The old periodic job may still be
+    // active; report that explicitly instead of claiming an update.
+    let wait = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+      loop {
+        if self.quota_refresh_running.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_ok() { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+      }
+    }).await;
+    if wait.is_err() { return Err("后台额度刷新正在进行，请稍后重试".to_string()); }
+    struct ManualQuotaGuard(Arc<SessionManager>);
+    impl Drop for ManualQuotaGuard {
+      fn drop(&mut self) { self.0.quota_refresh_running.store(false, Ordering::SeqCst); }
+    }
+    let _guard = ManualQuotaGuard(Arc::clone(self));
+    let (keys, cues) = {
+      let locked = self.inner.lock().await;
+      let keys: Vec<AccountKey> = locked.store.accounts.iter().filter(|a|
+        a.auth_state == AuthState::Authenticated && (a.provider_id.is_muse() || a.provider_id.is_hark() ||
+          a.provider_id.is_xiaodou() || a.provider_id.is_dot())
+      ).map(|a| AccountKey { provider_id: a.provider_id.clone(), uuid: a.uuid.clone() }).collect();
+      let cues: Vec<String> = locked.store.accounts.iter()
+        .filter(|a| a.auth_state == AuthState::Authenticated && a.provider_id.is_cue())
+        .map(|a| a.uuid.clone()).collect();
+      (keys,cues)
+    };
+    let results = stream::iter(keys).map(|key| async move {
+      let result = tokio::time::timeout(std::time::Duration::from_secs(25),
+        self.refresh_account_quota_only_inner(app, key.clone(), false, true)).await;
+      (key, matches!(result, Ok(Some(_))))
+    }).buffer_unordered(3).collect::<Vec<_>>().await;
+    // Cue's existing status query is retained. It doesn't expose a reliable
+    // quota success flag, so exclude it from the direct-query result count.
+    let cue_count = cues.len();
+    for uuid in cues {
+      let mgr = Arc::clone(self);
+      let app = app.clone();
+      tauri::async_runtime::spawn(async move {
+        let _ = mgr.refresh_cue_account_status(&app, &uuid).await;
+      });
+    }
+    let refreshed: Vec<AccountKey> = results.iter().filter(|(_,ok)| *ok).map(|(key,_)|key.clone()).collect();
+    let failed: Vec<AccountKey> = results.iter().filter(|(_,ok)| !*ok).map(|(key,_)|key.clone()).collect();
+    Ok(serde_json::json!({"snapshot": self.get_snapshot().await, "refreshed": refreshed, "failed": failed, "cuePending": cue_count}))
   }
 
   pub(super) fn is_direct_thread_url(provider_id: &ProviderId, raw_url: &str) -> bool {

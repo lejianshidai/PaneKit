@@ -55,7 +55,8 @@ impl SessionManager {
   }
 
   pub(super) fn is_account_group_eligible(acc: &AccountRecord, now: u64) -> bool {
-    resolve_provider(&acc.provider_id).is_some_and(|s| s.info.enabled)
+    !acc.provider_id.is_perplexity()
+      && resolve_provider(&acc.provider_id).is_some_and(|s| s.info.enabled)
       && acc.auth_state == AuthState::Authenticated
       && acc.cookie_expires_at_ms.is_none_or(|exp| exp > now)
   }
@@ -89,6 +90,9 @@ impl SessionManager {
       let Some(acc) = Self::find_group_member_account_locked(locked, &key) else {
         return Err("所选账号不存在或已被移除".to_string());
       };
+      if acc.provider_id.is_perplexity() {
+        return Err("Perplexity 暂仅支持独立网页窗口".to_string());
+      }
       if acc.auth_state == AuthState::LoggedOut {
         return Err(format!("账号「{}」已退出登录，不能加入群聊", acc.alias));
       }
