@@ -82,8 +82,8 @@ Tauri、TypeScript、Rust、Swift/UIKit/WebKit を使用しています。`scrip
 
 アカウントセッションの分離は匿名化やサービス制限の回避を意味しません。使用権限のあるアカウントのみ利用してください。認証情報、Cookie、API キー、バックアップの秘密情報はリポジトリにコミットしないでください。
 
-## ライセンス・謝辞
+## 原作者・ライセンス・謝辞
 
-PaneKit は Apache-2.0 のライセンスで公開された [Multi-Agent Account Manager（叠号）](https://github.com/ldjx7/multi-agent-account-manager) のソースを基に、iOS の操作性とブランドを独自に改良したものです。上流の作者とライセンス情報を保持しています。第三者のサービス名・商標はそれぞれの権利者に帰属し、PaneKit は各サービスの公式クライアントではありません。
+**PaneKit は原作者 [ldjx7](https://github.com/ldjx7) の GitHub オープンソースプロジェクト [Multi-Agent Account Manager（叠号）](https://github.com/ldjx7/multi-agent-account-manager) を基に、iOS の操作性とデザインを独自に改良したものです。** 原作者とすべての上流の貢献者に感謝します。Apache-2.0 ライセンス、著作権表示、作者の帰属情報を保持しています。第三者のサービス名・商標はそれぞれの権利者に帰属し、PaneKit は各サービスの公式クライアントではありません。
 
 [Apache-2.0 ライセンス](LICENSE)

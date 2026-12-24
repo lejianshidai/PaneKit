@@ -88,9 +88,9 @@ iOS 新增账号入口提供 Muse、Hark、Cue、小豆、Dot、Perplexity 六�
 
 PaneKit 的账号隔离不代表匿名或能绕过第三方平台限制；账号访问、认证和额度仍由相应服务决定。请勿利用它绕过服务规则。账号密码、Cookie、API 密钥、备份密钥不应提交到代码仓库。
 
-## 许可证与致谢
+## 原作者与致谢
 
-基于 [Multi-Agent Account Manager（叠号）](https://github.com/ldjx7/multi-agent-account-manager) 的 Apache-2.0 许可源代码进行独立的 iOS 体验和品牌改造，保留上游作者与许可信息。第三方服务名称、商标属于各自权利人；PaneKit 并非这些服务的官方客户端。
+**PaneKit 基于原作者 [ldjx7](https://github.com/ldjx7) 的 GitHub 开源项目 [Multi-Agent Account Manager（叠号）](https://github.com/ldjx7/multi-agent-account-manager) 修改制作**，主要针对 iOS 移动端进行独立的界面、窗口交互和账号管理体验优化。感谢原作者及所有上游贡献者，保留原项目的 Apache-2.0 许可证、版权声明和作者归属。第三方服务名称、商标属于各自权利人；PaneKit 并非这些服务的官方客户端。
 
 
 ### iOS 版本更新

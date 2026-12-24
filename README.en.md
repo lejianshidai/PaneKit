@@ -81,8 +81,8 @@ See the [upstream project](https://github.com/ldjx7/multi-agent-account-manager)
 
 Session separation is not anonymity and does not bypass third-party platform restrictions. Only use accounts authorized for your access. Do not commit credentials, Cookies, API keys or backup secrets.
 
-## License and credits
+## Original author, license and credits
 
-PaneKit is an independent iOS experience and branding adaptation of [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager), based on its Apache-2.0 licensed source. The upstream authors and license are credited and preserved. Third-party service names and trademarks belong to their respective owners; PaneKit is not their official client.
+**PaneKit is an independent iOS adaptation of the GitHub open-source project [Multi-Agent Account Manager (叠号)](https://github.com/ldjx7/multi-agent-account-manager) by its original author [ldjx7](https://github.com/ldjx7).** Thanks to the original author and all upstream contributors. The Apache-2.0 license, copyright notices and original attribution are preserved. Third-party service names and trademarks belong to their respective owners; PaneKit is not their official client.
 
 [Apache-2.0 License](LICENSE)
