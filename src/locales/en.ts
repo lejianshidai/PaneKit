@@ -138,6 +138,7 @@ export const english = {
   "系统设置和工具箱功能直接显示": "System settings and toolbox items are directly accessible",
   "补齐英文界面和备份提示": "Completed English interface and backup messages",
   "新增版本更新介绍与新版 IPA 下载": "Added release notes and new IPA downloads",
+  "修复浏览器滑动误选文字，区分点击、长按和双指操作": "Fixed browser text selection during swipe; distinguished taps, long presses and two-finger gestures",
   "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入": "Muse Browser touch scrolling, compact takeover bar and low-latency input",
   "新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。": "Use your signing tool with the same signing identity and bundle ID to install the IPA over the current app. Do not uninstall first; back up accounts before updating.",
   "下载更新 IPA": "Download update IPA",

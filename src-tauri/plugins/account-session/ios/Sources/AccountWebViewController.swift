@@ -824,11 +824,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   window.__pkMuseTouchInstalled = true;
   const host = location.hostname.toLowerCase();
   const remoteHost = /(?:^|\.)(?:metaaivm\.com|ecto1usercontent\.com|metaaiusercontent\.com|browserbase\.com|novnc\.com|livekit\.cloud|e2b\.(?:dev|app)|daytona\.io|meta-agents-apps\.workers\.dev|d2wd4rtwmj1kpu\.cloudfront\.net)$/.test(host);
-  const primaryHost = /(?:^|\.)(?:muse\.ai|museai\.com)$/.test(host);
+  const primaryHost = /(?:^|\.)(?:muse\.ai|museai\.com|hatch\.ai|meta\.ai)$/.test(host);
+  const remoteFrame = window.parent !== window && /\b(?:muse\.ai|museai\.com|hatch\.ai|meta\.ai)(?:[/:]|$)/i.test(document.referrer || "");
   // Don't alter unrelated websites, auth popups or standard web controls.
-  if (!primaryHost && !remoteHost) return;
+  if (!primaryHost && !remoteHost && !remoteFrame) return;
   const marker = '[id*="novnc" i],[class*="novnc" i],[data-testid*="remote-browser" i],[data-testid*="remote-desktop" i],[data-testid*="browser-screen" i],[data-testid*="browser-view" i],[data-testid*="screencast" i],[aria-label*="remote screen" i],[aria-label*="remote desktop" i],[aria-label*="browser preview" i]';
-  const screenSelector = 'canvas,video,img,[role="application"]';
+  const screenSelector = 'canvas,video,img,[role="application"],iframe,[style*="background-image"]' + "," + marker;
   const visible = el => {
     const rect = el.getBoundingClientRect();
     return rect.width >= 160 && rect.height >= 140 && rect.bottom > 0 && rect.right > 0 &&
@@ -841,7 +842,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   let screens = new Set();
   const style = document.createElement("style");
   style.textContent = `
-    [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; }
+    [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
     [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
     [data-pk-remote-row] { padding-block: 3px !important; margin-block: 0 !important; row-gap: 3px !important; min-height: 0 !important; }
     [data-pk-remote-tabs] { padding-block: 2px !important; margin-block: 0 !important; min-height: 44px !important; }
@@ -859,7 +860,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       let box = heading.parentElement;
       for (let depth=0; box && depth<6; depth++, box=box.parentElement) {
         const controls = [...box.querySelectorAll('button,[role="button"]')].filter(userControls);
-        if (controls.some(el=>/^(停止|stop)$/i.test(text(el))) && controls.some(el=>/^(完成|done|finish)$/i.test(text(el)))) {
+        if (controls.some(el=>/^(完成|done|finish)$/i.test(text(el)))) {
           const r = box.getBoundingClientRect();
           if (r.height > 0 && r.top < innerHeight*.5 && r.height < innerHeight*.48) return box;
           break;
@@ -899,9 +900,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       const explicit=Boolean(el.closest(marker));
       // An image needs an explicit remote-view marker; arbitrary images and
       // normal reading pages must retain the original native scroll behavior.
-      if (el.tagName==="IMG" && !explicit) continue;
+      if (el.tagName==="IMG" && !explicit && !remoteMode && !remoteHost && !remoteFrame) continue;
+      if(el.tagName==="IFRAME" && !explicit && !remoteMode)continue;
+      if(el.tagName!=="CANVAS" && el.tagName!=="VIDEO" && el.tagName!=="IMG" && el.tagName!=="IFRAME" && !explicit && el.getAttribute("role")!=="application" && !remoteMode)continue;
       if (el.tagName==="VIDEO" && el.controls && !explicit) continue;
-      if(!explicit && !remoteMode && !remoteHost)continue;
+      if(!explicit && !remoteMode && !remoteHost && !remoteFrame)continue;
       next.add(el);
       el.setAttribute("data-pk-remote-touch","");
     }
@@ -923,73 +926,181 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   window.addEventListener("resize",schedule,{passive:true});
   schedule();
 
-  let gesture=null;
-  let suppress=null;
+  // The viewer is a remote desktop. Do not send mouse-down until we
+  // know it was a tap; otherwise the remote browser begins selecting text.
+  // Handle Pointer Events first (including WKWebView's compatibility
+  // mouse stream), with Touch Events as a fallback on older viewers.
+  let gesture=null, blockedUntil=0, replaying=false, multi=false, lastTap=null;
   let pendingWheel=null,wheelFrame=0;
-  const targetFor=e=>{
-    const target=e.target;
-    if(!target?.closest || target.closest("button,a,input,textarea,[contenteditable=true]")) return null;
-    const screen=target.closest("[data-pk-remote-touch]");
-    return screen && screens.has(screen) ? screen : null;
+  const blockedControl='button,a,input,textarea,select,[contenteditable=true],[role=button],[role=tab]';
+  const hit=(rect,x,y)=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
+  const targetFor=(target,x,y)=>{
+    if(!target?.closest || target.closest(blockedControl) || currentToolbar?.contains(target))return null;
+    let screen=target.closest("[data-pk-remote-touch]");
+    if(screen && screens.has(screen))return target;
+    // Some streamed viewers put a transparent input overlay over canvas,
+    // video or image; pointer events hit that overlay, not the media node.
+    for(const el of screens){
+      if(el.tagName==="IFRAME" || !el.isConnected)continue;
+      const r=el.getBoundingClientRect();
+      if(hit(r,x,y) && (el.parentElement?.contains(target) || (remoteMode && r.width>innerWidth*.55)))return target;
+    }
+    return null;
   };
-  const emitWheel=(screen,touch,dx,dy)=>{
-    // Invert the finger motion, as a physical trackpad does. Bubble through
-    // the original remote viewer so its existing wheel protocol sends the input.
-    const ev=new WheelEvent("wheel",{bubbles:true,cancelable:true,composed:true,view:window,
-      clientX:touch.clientX,clientY:touch.clientY,deltaMode:0,
-      deltaX:Math.max(-160,Math.min(160,dx)),deltaY:Math.max(-160,Math.min(160,dy))});
-    screen.dispatchEvent(ev);
+  const stop=e=>{
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const emitWheel=(target,x,y,dx,dy,ctrlKey=false)=>{
+    if(!target?.isConnected)return;
+    target.dispatchEvent(new WheelEvent("wheel",{bubbles:true,cancelable:true,composed:true,view:window,
+      clientX:x,clientY:y,deltaMode:0,ctrlKey,
+      deltaX:Math.max(-220,Math.min(220,dx)),deltaY:Math.max(-220,Math.min(220,dy))}));
   };
   const flushWheel=()=>{
     if(wheelFrame){cancelAnimationFrame(wheelFrame);wheelFrame=0;}
     const p=pendingWheel;pendingWheel=null;
-    if(p && p.screen.isConnected)emitWheel(p.screen,p.touch,p.dx,p.dy);
+    if(p)emitWheel(p.target,p.x,p.y,p.dx,p.dy,p.ctrlKey);
   };
-  const queueWheel=(screen,touch,dx,dy)=>{
-    if(pendingWheel && pendingWheel.screen!==screen)flushWheel();
-    if(!pendingWheel)pendingWheel={screen,touch,dx:0,dy:0};
-    pendingWheel.touch=touch;pendingWheel.dx+=dx;pendingWheel.dy+=dy;
+  const queueWheel=(target,x,y,dx,dy,ctrlKey=false)=>{
+    if(pendingWheel && (pendingWheel.target!==target || pendingWheel.ctrlKey!==ctrlKey))flushWheel();
+    if(!pendingWheel)pendingWheel={target,x,y,dx:0,dy:0,ctrlKey};
+    Object.assign(pendingWheel,{x,y});pendingWheel.dx+=dx;pendingWheel.dy+=dy;
     if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{wheelFrame=0;flushWheel();});
   };
+  const begin=(e,source,id,x,y)=>{
+    // A newly opened viewer can be interactive before the deferred DOM scan.
+    if(!screens.size && Date.now()-lastScan>=100){lastScan=Date.now();update();}
+    const target=targetFor(e.target,x,y);
+    if(!target)return false;
+    blockedUntil=Date.now()+800;
+    gesture={source,id,target,x,y,startX:x,startY:y,started:Date.now(),scrolling:false};
+    stop(e);return true;
+  };
+  const move=(e,x,y)=>{
+    const g=gesture;
+    if(!g || !g.target.isConnected){gesture=null;return;}
+    stop(e);
+    if(!g.scrolling && Math.hypot(x-g.startX,y-g.startY)<7)return;
+    const dx=g.x-x,dy=g.y-y;
+    if(!g.scrolling){g.scrolling=true;emitWheel(g.target,x,y,dx,dy);}
+    else queueWheel(g.target,x,y,dx,dy);
+    g.x=x;g.y=y;
+    blockedUntil=Date.now()+800;
+  };
+  const tap=(g,x,y)=>{
+    // Replay normal desktop event order on the original viewer's input
+    // target, only after lift. A stationary long press is a context click.
+    if(!g.target.isConnected)return;
+    const long=Date.now()-g.started>=550,button=long?2:0,buttons=long?2:1;
+    const double=!long && lastTap && lastTap.target===g.target && Date.now()-lastTap.at<320 && Math.hypot(lastTap.x-x,lastTap.y-y)<18;
+    lastTap=long||double?null:{target:g.target,x,y,at:Date.now()};
+    replaying=true;
+    try{
+      const opts={bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y,button,detail:double?2:1};
+      const pointer={...opts,pointerId:1,pointerType:"mouse",isPrimary:true,width:1,height:1};
+      if(typeof PointerEvent==="function")g.target.dispatchEvent(new PointerEvent("pointerdown",{...pointer,buttons,pressure:.5}));
+      g.target.dispatchEvent(new MouseEvent("mousedown",{...opts,buttons}));
+      if(typeof PointerEvent==="function")g.target.dispatchEvent(new PointerEvent("pointerup",{...pointer,buttons:0,pressure:0}));
+      g.target.dispatchEvent(new MouseEvent("mouseup",{...opts,buttons:0}));
+      g.target.dispatchEvent(new MouseEvent(long?"contextmenu":"click",{...opts,buttons:0}));
+      if(double)g.target.dispatchEvent(new MouseEvent("dblclick",{...opts,buttons:0}));
+    }finally{replaying=false;}
+  };
+  const end=(e,x,y,cancelled=false)=>{
+    const g=gesture;gesture=null;
+    if(!g)return;
+    stop(e);flushWheel();blockedUntil=Date.now()+800;
+    if(!cancelled && !g.scrolling && !multi)tap(g,x,y);
+    else lastTap=null;
+  };
+  const options={capture:true,passive:false};
+  const isTouchPointer=e=>e.pointerType==="touch" || e.pointerType==="pen" ||
+    (e.pointerType==="mouse" && (e.sourceCapabilities?.firesTouchEvents || navigator.maxTouchPoints>0));
+  window.addEventListener("pointerdown",e=>{
+    if(replaying || !isTouchPointer(e) || e.button>0)return;
+    if(gesture && !e.isPrimary){multi=true;end(e,gesture.x,gesture.y,true);return;}
+    if(!e.isPrimary)return;
+    multi=false;begin(e,"pointer",e.pointerId,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointermove",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)move(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointerup",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)end(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("pointercancel",e=>{
+    if(!replaying && gesture?.source==="pointer" && e.pointerId===gesture.id)end(e,e.clientX,e.clientY,true);
+  },options);
+  let pinch=null;
+  const distance=ts=>Math.hypot(ts[0].clientX-ts[1].clientX,ts[0].clientY-ts[1].clientY);
+  const center=ts=>({x:(ts[0].clientX+ts[1].clientX)/2,y:(ts[0].clientY+ts[1].clientY)/2});
   window.addEventListener("touchstart",e=>{
-    if(e.touches.length!==1){flushWheel();gesture=null;return;}
-    suppress=null;
-    const target=targetFor(e);
-    if(!target)return;
-    const t=e.touches[0];
-    gesture={target,id:t.identifier,x:t.clientX,y:t.clientY,startX:t.clientX,startY:t.clientY,scrolling:false};
-    // Leave a genuine one-finger tap untouched so WebKit/site clicks keep working.
-  },{capture:true,passive:true});
+    if(replaying)return;
+    if(e.touches.length===2){
+      const c=center(e.touches);
+      const target=gesture?.target || targetFor(e.target,c.x,c.y);
+      if(!target)return;
+      if(gesture)end(e,gesture.x,gesture.y,true);
+      multi=true;pinch={target,...c,d:distance(e.touches)};
+      stop(e);return;
+    }
+    if(e.touches.length!==1){if(pinch){flushWheel();pinch=null;multi=true;stop(e);}return;}
+    if(gesture?.source==="pointer"){stop(e);return;}
+    multi=false;const t=e.touches[0];
+    begin(e,"touch",t.identifier,t.clientX,t.clientY);
+  },options);
   window.addEventListener("touchmove",e=>{
+    if(pinch && e.touches.length===2){
+      stop(e);
+      const c=center(e.touches),d=distance(e.touches);
+      if(Math.abs(d-pinch.d)>2)queueWheel(pinch.target,c.x,c.y,0,(pinch.d-d)*2,true);
+      else queueWheel(pinch.target,c.x,c.y,pinch.x-c.x,pinch.y-c.y);
+      Object.assign(pinch,c,{d});return;
+    }
+    if(pinch || multi){if(pinch || targetFor(e.target,e.touches[0]?.clientX,e.touches[0]?.clientY))stop(e);return;}
     if(!gesture)return;
-    if(e.touches.length!==1){flushWheel();gesture=null;return;}
-    const t=e.touches[0],g=gesture;
-    if(t.identifier!==g.id || !g.target.isConnected){gesture=null;return;}
-    if(!g.scrolling && Math.hypot(t.clientX-g.startX,t.clientY-g.startY)<9)return;
-    const first=!g.scrolling;
-    g.scrolling=true;
-    if(e.cancelable)e.preventDefault();
-    e.stopImmediatePropagation();
-    if(first)emitWheel(g.target,t,g.x-t.clientX,g.y-t.clientY);
-    else queueWheel(g.target,t,g.x-t.clientX,g.y-t.clientY);
-    g.x=t.clientX;g.y=t.clientY;
-  },{capture:true,passive:false});
-  function finish(e){
-    if(gesture?.scrolling){
-      flushWheel();
-      if(e.cancelable)e.preventDefault();
-      e.stopImmediatePropagation();
-      suppress={target:gesture.target,until:Date.now()+400};
+    if(gesture.source==="pointer"){stop(e);return;}
+    if(gesture.source==="touch" && e.touches.length===1){
+      const t=e.touches[0];if(t.identifier===gesture.id)move(e,t.clientX,t.clientY);
     }
-    gesture=null;
+  },options);
+  window.addEventListener("touchend",e=>{
+    if(pinch || multi){
+      if(pinch)stop(e);
+      flushWheel();pinch=null;if(!e.touches.length)multi=false;
+      blockedUntil=Date.now()+800;return;
+    }
+    if(gesture?.source==="touch"){
+      const t=e.changedTouches?.[0];end(e,t?.clientX??gesture.x,t?.clientY??gesture.y);
+    }else if(gesture?.source==="pointer" || (Date.now()<blockedUntil && targetFor(e.target,e.changedTouches?.[0]?.clientX,e.changedTouches?.[0]?.clientY)))stop(e);
+  },options);
+  window.addEventListener("touchcancel",e=>{
+    if(gesture)end(e,gesture.x,gesture.y,true);
+    flushWheel();pinch=null;multi=false;
+  },options);
+  // Mouse-only fallback for WebKit/viewers that supply only mouse input.
+  window.addEventListener("mousedown",e=>{
+    if(!replaying && !gesture && Date.now()>=blockedUntil && navigator.maxTouchPoints>0 && e.button===0)begin(e,"mouse",0,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("mousemove",e=>{
+    if(!replaying && gesture?.source==="mouse")move(e,e.clientX,e.clientY);
+  },options);
+  window.addEventListener("mouseup",e=>{
+    if(!replaying && gesture?.source==="mouse")end(e,e.clientX,e.clientY);
+  },options);
+  // Older remote viewers may only see compatibility mouse events; prevent
+  // these from reaching the remote app after a handled touch/pointer stream.
+  for(const type of ["mousedown","mousemove","mouseup","click","dblclick","contextmenu","selectstart","dragstart"]){
+    window.addEventListener(type,e=>{
+      if(replaying)return;
+      const target=targetFor(e.target,e.clientX,e.clientY);
+      if(!target)return;
+      if(gesture || pinch || Date.now()<blockedUntil){
+        stop(e);
+      }
+    },options);
   }
-  window.addEventListener("touchend",finish,{capture:true,passive:false});
-  window.addEventListener("touchcancel",()=>{flushWheel();gesture=null;suppress=null;},{capture:true,passive:true});
-  window.addEventListener("click",e=>{
-    if(suppress && Date.now()<suppress.until && suppress.target.contains(e.target)){
-      e.preventDefault();e.stopImmediatePropagation();suppress=null;
-    }
-  },{capture:true});
 })();
 """#
 
