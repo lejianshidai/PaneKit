@@ -4,9 +4,13 @@
 
 <h1 align="center">PaneKit</h1>
 
+<p align="center"><strong>简体中文</strong> · <a href="README.en.md">English</a></p>
+
 <p align="center"><strong>一个窗口，管理你的 AI 工作空间。</strong></p>
 <p align="center">AI 多账号管理 · 独立登录空间 · 原生 iOS 窗口体验</p>
 <p align="center"><img alt="版本" src="https://img.shields.io/badge/PaneKit-V2.7-4c76ad"> <img alt="平台" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
+
+<p align="center"><a href="https://github.com/lejianshidai/PaneKit/releases">查看版本与下载 IPA</a></p>
 
 ## 为什么选择 PaneKit？
 
