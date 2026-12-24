@@ -1,0 +1,700 @@
+/*
+ * Third iteration: two primary destinations, one sidebar, no repetition of
+ * quota metrics. The translucent sidebar takes its cue from the user's
+ * reference: full-height atmospheric gradient rather than a card dashboard.
+ */
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="messages"],
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="tools"] {
+  --ios-bg:#f8f9fb; background:var(--ios-bg);
+}
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile[data-mobile-screen="messages"],
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile[data-mobile-screen="tools"] {
+  --ios-bg:#0b0c0f; background:var(--ios-bg);
+}
+/* Deliberate open space; three controls at most in the header. */
+:root[data-platform="ios"] .wx-mobile .ios-minimal-header {
+  display:flex; align-items:center; justify-content:flex-start; min-height:70px;
+  padding:12px calc(17px + env(safe-area-inset-right,0px)) 8px calc(17px + env(safe-area-inset-left,0px));
+  gap:12px; border:0; background:transparent;
+}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-header .mobile-im-title {
+  font-size:29px;font-weight:700;letter-spacing:-.6px;flex:1;min-width:0;
+}
+.ios-minimal-header-actions {display:flex;gap:6px;align-items:center;justify-content:flex-end;}
+.ios-glass-circle {
+  display:grid;place-items:center; flex:0 0 auto;min-width:43px;height:43px;
+  padding:0;border-radius:999px;color:var(--ios-label);
+  border:1px solid var(--ios-glass-edge);
+  background:linear-gradient(150deg,var(--ios-glass-highlight),transparent 72%),var(--ios-glass-bg);
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim),0 3px 8px var(--ios-glass-shade);
+  backdrop-filter:blur(14px) saturate(130%);-webkit-backdrop-filter:blur(14px) saturate(130%);
+}
+.ios-glass-circle:active {transform:scale(.96);}
+.ios-glass-circle svg {width:22px;height:22px;}
+#ios-new-chat,#create-group-btn.ios-glass-circle {color:var(--ios-blue);}
+.ios-label-circle {font-size:13px;padding:0 11px;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-search-bar {
+  box-shadow:none;background:var(--ios-fill);border:0;margin:4px 17px 12px;
+}
+.ios-filter-btn {display:grid;place-items:center;width:38px;height:38px;border:0;background:transparent;color:var(--ios-secondary);border-radius:999px;}
+.ios-filter-btn[aria-expanded="true"] {background:var(--ios-blue-fill);color:var(--ios-blue);}
+.ios-message-filter-actions {display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:0 17px 8px;}
+.ios-message-filter-actions button {border:0;background:var(--ios-fill);color:var(--ios-blue);min-height:38px;min-width:64px;border-radius:999px;font-size:14px;}
+/* Compact plain list, not a collection of management cards. */
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-list {
+  background:transparent;border-radius:0;margin:0 17px 12px;overflow:visible;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row {
+  background:transparent;min-height:74px;padding:14px 1px;border:0;gap:12px;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row + .wx-mob-chat-row::after {
+  left:61px;right:0;background:var(--ios-separator);opacity:.7;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row:active {background:var(--ios-fill);border-radius:12px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row.active {background:transparent;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row.pinned {background:transparent;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row .wx-chat-avatar {width:45px;height:45px;border-radius:14px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"]:not(.ios-list-editing) .wx-chat-top .wx-brand-tag,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"]:not(.ios-list-editing) .wx-chat-top .group-count-pill,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-quota-strip {display:none;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-chat-name {font-size:16px;font-weight:600;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-chat-preview {font-size:14px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-chat-time {font-size:12px;}
+/* Secondary account management is a directory; the usage dashboard is the one
+   place for quantitative quotas. Retain names, operating state and actions. */
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-sub:not(.quota-empty):not(.quota-low),
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-sub.quota-empty,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-sub.quota-low,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .cookie-expiry-line,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-quota-detail,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-detail {display:none;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-row .account-meta {gap:4px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-row {min-height:64px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-row.logged-out .account-alias-row::after {
+  content:"•";color:var(--ios-red);font-size:16px;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .qq-group-list {gap:12px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .mobile-im-scroll,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="me"] .mobile-im-scroll {
+  padding-bottom:calc(24px + env(safe-area-inset-bottom,0px));
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .mobile-im-scroll {
+  padding-bottom:calc(95px + env(safe-area-inset-bottom,0px));
+}
+/* Three balanced primary tabs; settings stays behind its single gear icon. */
+:root[data-platform="ios"] .wx-mobile.mobile-im-shell .ios-three-tab-dock {
+  width:min(340px,calc(100% - 30px));left:50%;right:auto;
+  transform:translateX(-50%);height:61px;bottom:calc(11px + env(safe-area-inset-bottom,0px));
+  padding:4px;gap:4px;
+}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock .mobile-nav-item {gap:3px;flex-direction:column;align-items:center;}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock .mobile-nav-icon {height:24px;}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock .mobile-nav-icon > svg {width:23px;height:23px;}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock .mobile-nav-label {font-size:11px;margin-left:0;font-weight:600;}
+/* Collaboration has exactly two actions and one history list. */
+.ios-minimal-collab {padding:12px 20px 90px;}
+.ios-collab-actions {display:flex;flex-direction:column;gap:8px;margin-bottom:25px;}
+.ios-collab-primary,.ios-collab-secondary {
+  display:flex;align-items:center;gap:13px;padding:13px 14px;
+  min-height:67px;border-radius:17px;border:1px solid var(--ios-glass-edge);
+  background:var(--ios-paper);color:var(--ios-label);text-align:left;
+}
+.ios-collab-primary {background:var(--ios-blue-fill);border-color:transparent;color:var(--ios-blue);}
+.ios-collab-primary svg,.ios-collab-secondary svg {width:25px;height:25px;flex-shrink:0;}
+.ios-collab-primary > span:nth-child(2),.ios-collab-secondary > span:nth-child(2) {display:flex;flex-direction:column;flex:1;min-width:0;gap:4px;}
+.ios-collab-primary strong,.ios-collab-secondary strong {font-size:16px;font-weight:650;}
+.ios-collab-primary small,.ios-collab-secondary small {font-size:12px;color:var(--ios-secondary);}
+.ios-minimal-section-title {font-size:15px;color:var(--ios-secondary);font-weight:600;margin:0 0 10px 2px;}
+.ios-minimal-list {display:flex;flex-direction:column;}
+.ios-minimal-group {min-height:68px;display:flex;align-items:center;text-align:left;gap:12px;border:0;border-bottom:1px solid var(--ios-separator);background:transparent;color:var(--ios-label);padding:8px 0;}
+.ios-minimal-avatar {width:44px;flex:0 0 44px;height:44px;display:grid;place-items:center;border-radius:13px;background:var(--ios-fill);overflow:hidden;}
+.ios-minimal-avatar .wx-group-avatar-grid {width:100%;height:100%;}
+.ios-minimal-avatar img,.ios-minimal-avatar svg {width:27px;height:27px;object-fit:contain;}
+.ios-minimal-row-body {flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
+.ios-minimal-row-body strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;color:var(--ios-label);}
+.ios-minimal-row-body small {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ios-secondary);}
+.ios-minimal-chevron {color:var(--ios-tertiary);font-size:23px;line-height:1;}
+.ios-minimal-empty {padding:20px 0;color:var(--ios-secondary);font-size:14px;}
+/* Sidebar: full-height atmosphere, blurred underlying content, gradient
+   dissolve to the right. Dark no matter the app theme, matching reference. */
+.ios-edge-swipe {position:absolute!important;z-index:21!important;left:0;top:70px;bottom:90px;width:13px;touch-action:pan-y;}
+:root[data-platform="ios"] .wx-mobile .ios-drawer-overlay,
+:root[data-platform="ios"] .wx-mobile .ios-chooser-overlay {
+  position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.25);
+}
+.ios-drawer-backdrop {position:absolute;inset:0;background:transparent;border:0;width:100%;height:100%;}
+.ios-drawer-panel {
+  position:absolute;inset:0 auto 0 0;width:94%;max-width:460px;
+  display:flex;flex-direction:column;touch-action:pan-y;
+  color:#fff;padding:calc(13px + env(safe-area-inset-top,0px)) 34px calc(13px + env(safe-area-inset-bottom,0px)) calc(24px + env(safe-area-inset-left,0px));
+  background:
+    radial-gradient(ellipse at 84% 17%,rgba(192,91,20,.58) 0%,rgba(150,67,13,.20) 22%,transparent 46%),
+    radial-gradient(ellipse at 7% 67%,rgba(93,95,101,.37) 0%,transparent 54%),
+    linear-gradient(112deg,rgba(24,24,27,.96),rgba(24,24,27,.88) 62%,rgba(11,11,14,.75) 88%,rgba(7,8,10,.18));
+  backdrop-filter:blur(36px) saturate(145%);-webkit-backdrop-filter:blur(36px) saturate(145%);
+  mask-image:linear-gradient(90deg,#000 0%,#000 92%,transparent 100%);-webkit-mask-image:linear-gradient(90deg,#000 0%,#000 92%,transparent 100%);
+  box-sizing:border-box;animation:iosDrawerSlide .24s cubic-bezier(.19,.82,.2,1) both;
+}
+@keyframes iosDrawerSlide {from {transform:translateX(-100%);opacity:.72;}to{transform:translateX(0);opacity:1;}}
+.ios-drawer-scroll {overflow-y:auto;min-height:0;flex:1;scrollbar-width:none;overscroll-behavior:contain;}
+.ios-drawer-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:24px;font-weight:700;letter-spacing:.25px;margin-bottom:14px;}
+.ios-drawer-main,.ios-drawer-advanced,.ios-drawer-recent {display:flex;flex-direction:column;gap:1px;}
+.ios-drawer-link {
+  display:flex;align-items:center;gap:17px;min-height:55px;flex-shrink:0;width:100%;
+  background:transparent;border:0;color:#fff;padding:9px 3px;text-align:left;font-size:19px;line-height:1.25;font-weight:560;
+}
+.ios-drawer-icon {display:grid;place-items:center;flex:0 0 27px;width:27px;height:27px;}
+.ios-drawer-icon svg {width:24px;height:24px;stroke-width:1.85;}
+.ios-drawer-advanced {padding-left:18px;margin:3px 0 10px;border-left:1px solid #ffffff28;}
+.ios-drawer-advanced .ios-drawer-link {font-size:16px;min-height:46px;color:#e0e0e5;}
+.ios-drawer-advanced .ios-drawer-icon svg {width:20px;height:20px;}
+.ios-drawer-recent {margin-top:25px;}
+.ios-drawer-recent h2 {font-size:14px;font-weight:650;color:#d5d5d9;margin:0 0 9px;}
+.ios-drawer-recent-row {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;background:transparent;border:0;color:#f4f4f6;padding:9px 1px;min-height:44px;font-size:16px;font-weight:400;}
+.ios-drawer-link:active,.ios-drawer-recent-row:active {background:rgba(255,255,255,.07);border-radius:12px;}
+.ios-drawer-footer {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-shrink:0;padding-top:12px;}
+.ios-drawer-new {
+  display:flex;align-items:center;justify-content:center;gap:9px;min-height:51px;padding:0 20px;border-radius:999px;border:1px solid #ffb26e80;
+  color:#fff;background:linear-gradient(155deg,#ffad45,#ff801b 58%,#ef670f);box-shadow:inset 0 1px 2px #ffddbb80,0 4px 18px #f375142b;
+  font-size:17px;font-weight:650;
+}
+.ios-drawer-new svg {width:23px;height:23px;}
+.ios-drawer-footer-tools {display:flex;align-items:center;gap:3px;border:1px solid #ffffff24;background:#ffffff15;border-radius:999px;padding:3px 4px;box-shadow:inset 0 1px 1px #ffffff24;}
+.ios-drawer-icon-button {display:grid;place-items:center;min-width:43px;height:44px;background:transparent;border:0;color:#fff;border-radius:999px;}
+.ios-drawer-icon-button svg {width:23px;height:23px;}
+.ios-drawer-icon-button:active {background:#ffffff15;}
+/* Modal account picker: no quota, no management UI, just the choice. */
+.ios-chooser-overlay {background:rgba(0,0,0,.28)!important;}
+.ios-chooser-panel {
+  position:absolute;bottom:0;left:0;right:0;max-height:calc(86dvh - env(safe-area-inset-top,0px));
+  background:var(--ios-glass-regular);border-radius:30px 30px 0 0;border:1px solid var(--ios-glass-edge);
+  box-shadow:var(--ios-glass-shadow),inset 0 1px 1px var(--ios-glass-rim);
+  backdrop-filter:blur(28px) saturate(145%);-webkit-backdrop-filter:blur(28px) saturate(145%);
+  padding:10px 20px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box;
+  display:flex;flex-direction:column;gap:8px;animation:lg-sheet-up .23s ease-out;
+}
+.ios-chooser-grab {width:34px;height:4px;border-radius:5px;background:var(--ios-tertiary);opacity:.65;align-self:center;}
+.ios-chooser-panel header {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:49px;}
+.ios-chooser-panel header h2 {font-size:24px;color:var(--ios-label);font-weight:700;margin:0;}
+.ios-chooser-scroll {overflow-y:auto;min-height:0;}
+.ios-chooser-row {display:flex;align-items:center;gap:12px;min-height:64px;width:100%;padding:8px 1px;border:0;border-bottom:1px solid var(--ios-separator);background:transparent;text-align:left;color:var(--ios-label);}
+.ios-chooser-status {height:7px;width:7px;flex-shrink:0;border-radius:50%;background:var(--ios-tertiary);}
+.ios-chooser-status.is-online {background:var(--ios-green);}
+.ios-chooser-add {color:var(--ios-blue);border-bottom:none;}
+.ios-chooser-add .ios-minimal-avatar {color:var(--ios-blue);background:var(--ios-blue-fill);}
+.ios-chooser-row:active {background:var(--ios-fill);}
+@media (orientation:landscape) and (max-height:500px) {
+  :root[data-platform="ios"] .wx-mobile .ios-minimal-header {min-height:52px;padding-top:4px;padding-bottom:4px;}
+  :root[data-platform="ios"] .wx-mobile .ios-minimal-header .mobile-im-title {font-size:24px;}
+  :root[data-platform="ios"] .wx-mobile.mobile-im-shell .ios-three-tab-dock {height:48px;bottom:calc(6px + env(safe-area-inset-bottom,0px));}
+  .ios-drawer-panel {max-width:420px;}
+  .ios-drawer-link {min-height:44px;}
+}
+@media (prefers-reduced-motion:reduce) {.ios-drawer-panel,.ios-chooser-panel {animation:none!important;}}
+@media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+ .ios-drawer-panel {background:#202024;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none;}
+}
+.ios-account-auth-status {color:var(--ios-secondary);font-size:12px;line-height:1.35;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .account-row.logged-out .ios-account-auth-status {color:var(--ios-red);}
+/* Existing wx-mobile applies high-specificity positioning to direct children.
+   These are actual overlays, not flex children of the scroll layout. */
+:root[data-platform="ios"] .wx-mobile > .ios-drawer-overlay,
+:root[data-platform="ios"] .wx-mobile > .ios-chooser-overlay {
+  position:fixed!important;inset:0!important;width:100%;height:100%;z-index:78!important;
+}
+/* The reference sidebar dissolves into a dim, fully defocused background,
+   rather than stopping at a visible strip of the underlying white list. */
+:root[data-platform="ios"] .wx-mobile > .ios-drawer-overlay {
+  background:linear-gradient(90deg,rgba(12,12,15,.25),rgba(7,8,10,.78));
+  backdrop-filter:blur(21px) saturate(115%);-webkit-backdrop-filter:blur(21px) saturate(115%);
+}
+.ios-drawer-panel {
+  background:
+    radial-gradient(ellipse at 89% 18%,rgba(222,107,13,.64) 0%,rgba(153,71,13,.25) 25%,transparent 46%),
+    radial-gradient(ellipse at 12% 64%,rgba(94,96,101,.37) 0%,transparent 57%),
+    linear-gradient(112deg,rgba(24,24,27,.92),rgba(24,24,27,.82) 62%,rgba(11,11,14,.66) 88%,rgba(7,8,10,.18));
+}
+@media (prefers-reduced-transparency:reduce), (prefers-contrast:more) {
+  :root[data-platform="ios"] .wx-mobile > .ios-drawer-overlay {background:#000c;backdrop-filter:none;-webkit-backdrop-filter:none;}
+  .ios-drawer-panel {background:#202024;}
+}
+
+/* Persistent window destination; same real native chat controls and drafts,
+   dock remains available without overlapping the input composer. */
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="window"] {
+  --ios-bg:#f8f9fb;background:var(--ios-bg);
+}
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile[data-mobile-screen="window"] {--ios-bg:#0b0c0f;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="window"] .mobile-im-body {padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));}
+:root[data-platform="ios"].ios-kb-open .wx-mobile[data-mobile-screen="window"] .mobile-im-body {padding-bottom:0;}
+.ios-window-inline {display:flex;flex:1;min-width:0;min-height:0;overflow:hidden;}
+.ios-window-inline .cue-direct-stage,.ios-window-inline .group-chat-stage {flex:1;min-height:0;min-width:0;width:100%;height:100%;border:0;background:transparent;}
+:root[data-platform="ios"] .ios-window-inline .wx-mob-chat-header {padding:8px 12px;max-height:none;overflow:visible;}
+:root[data-platform="ios"] .ios-window-inline .group-messages {min-height:0;flex:1;}
+:root[data-platform="ios"] .ios-window-inline .group-composer {margin-bottom:5px;}
+.ios-window-auth {padding:10px 16px 20px!important;}
+.ios-window-auth .cue-stage-card {width:100%;max-width:none;box-sizing:border-box;}
+.ios-window-empty {flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 20px;gap:12px;color:var(--ios-label);}
+.ios-window-empty h2 {font-size:23px;line-height:1.3;max-width:100%;margin:0;}
+.ios-window-empty p {font-size:14px;line-height:1.5;color:var(--ios-secondary);max-width:270px;margin:0 0 8px;}
+.ios-window-large-icon {width:67px;height:67px;display:grid;place-items:center;border-radius:21px;color:var(--ios-blue);background:var(--ios-blue-fill);}
+.ios-window-large-icon svg,.ios-window-large-icon img {width:34px;height:34px;object-fit:contain;}
+.ios-window-empty .btn {min-height:44px;border-radius:999px;padding:0 25px;}
+.ios-window-empty .ios-window-choose {background:var(--ios-glass-regular);color:var(--ios-blue);}
+.ios-window-switcher .ios-drawer-heading {margin-bottom:12px;}
+.ios-window-account-search {display:flex;align-items:center;gap:8px;border-radius:999px;background:#ffffff14;color:#e8e8e9;padding:0 13px;height:42px;margin:0 0 15px;}
+.ios-window-account-search svg {width:18px;height:18px;flex-shrink:0;}
+.ios-window-account-search input {color:#fff;background:transparent;border:0;outline:none;min-width:0;flex:1;font-size:16px;}
+.ios-window-account-search input::placeholder {color:#d1d1d4;}
+.ios-window-account-list {display:flex;flex-direction:column;gap:2px;}
+.ios-window-account-row {display:flex;align-items:center;text-align:left;gap:12px;min-height:64px;width:100%;padding:7px 9px 7px 3px;border:0;background:transparent;color:#fff;border-radius:13px;}
+.ios-window-account-row[hidden] {display:none;}
+.ios-window-account-row.active {background:#ffffff17;box-shadow:inset 0 1px 1px #ffffff10;}
+.ios-window-account-row:active {background:#ffffff20;}
+.ios-window-account-logo {width:42px;height:42px;flex:0 0 42px;display:grid;place-items:center;border-radius:13px;background:#f3f3f4;}
+.ios-window-account-logo svg,.ios-window-account-logo img {width:27px;height:27px;object-fit:contain;color:#202124;}
+.ios-window-account-name {display:flex;flex-direction:column;gap:3px;flex:1;min-width:0;}
+.ios-window-account-name strong {font-size:16px;color:#fff;font-weight:580;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ios-window-account-name small {font-size:12px;color:#ccccd0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ios-window-account-indicator {width:18px;text-align:center;color:#d8d8da;font-size:12px;}
+.ios-window-account-row.active .ios-window-account-indicator {font-size:19px;color:#ffb46b;}
+.ios-window-manage {margin-top:18px;color:#ddd!important;font-size:15px!important;min-height:48px!important;}
+.ios-window-settings {border:1px solid #ffffff24;background:#ffffff12;}
+@media (orientation:landscape) and (max-height:500px) {
+ :root[data-platform="ios"] .wx-mobile[data-mobile-screen="window"] .mobile-im-body {padding-bottom:calc(61px + env(safe-area-inset-bottom,0px));}
+ .ios-window-inline .group-composer {margin-bottom:3px;}
+}
+:root[data-platform="ios"] .ios-window-inline .wx-mob-hdr-ops.ios-window-actions-hidden {display:none;}
+:root[data-platform="ios"] .ios-window-inline .wx-mob-direct-ident {min-height:48px;}
+:root[data-platform="ios"] .ios-window-inline .cue-direct-title-col {flex:1;min-width:0;}
+:root[data-platform="ios"] .ios-window-inline #ios-window-more {margin-left:4px;}
+
+/* Final reference adjustment: uncoloured, adaptive transparent glass.
+   The visible tones come from the actual screen underneath, not a decorative
+   dark panel or coloured glow. Only the New button keeps its action accent. */
+:root[data-platform="ios"] {
+  --drawer-glass-veil:rgba(255,255,255,.16);
+  --drawer-glass-rim:rgba(65,65,70,.12);
+  --drawer-glass-selection:rgba(0,0,0,.055);
+  --drawer-glass-tool:rgba(255,255,255,.24);
+}
+:root[data-platform="ios"][data-theme="dark"] {
+  --drawer-glass-veil:rgba(0,0,0,.12);
+  --drawer-glass-rim:rgba(255,255,255,.16);
+  --drawer-glass-selection:rgba(255,255,255,.08);
+  --drawer-glass-tool:rgba(255,255,255,.10);
+}
+:root[data-platform="ios"] .wx-mobile > .ios-drawer-overlay {
+  background:transparent;
+  backdrop-filter:blur(37px) saturate(118%);-webkit-backdrop-filter:blur(37px) saturate(118%);
+}
+:root[data-platform="ios"] .ios-drawer-panel {
+  width:96%;max-width:460px;
+  color:var(--ios-label);
+  background:linear-gradient(90deg,var(--drawer-glass-veil) 0%,transparent 86%);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  mask-image:linear-gradient(90deg,#000 0%,#000 91%,transparent 100%);
+  -webkit-mask-image:linear-gradient(90deg,#000 0%,#000 91%,transparent 100%);
+}
+:root[data-platform="ios"] .ios-drawer-heading,
+:root[data-platform="ios"] .ios-drawer-link,
+:root[data-platform="ios"] .ios-drawer-recent-row,
+:root[data-platform="ios"] .ios-drawer-icon-button {color:var(--ios-label);}
+:root[data-platform="ios"] .ios-drawer-recent h2,
+:root[data-platform="ios"] .ios-drawer-advanced .ios-drawer-link,
+:root[data-platform="ios"] .ios-window-manage {color:var(--ios-secondary)!important;}
+:root[data-platform="ios"] .ios-drawer-advanced {border-color:var(--drawer-glass-rim);}
+:root[data-platform="ios"] .ios-drawer-link:active,
+:root[data-platform="ios"] .ios-drawer-recent-row:active,
+:root[data-platform="ios"] .ios-drawer-icon-button:active,
+:root[data-platform="ios"] .ios-window-account-row.active,
+:root[data-platform="ios"] .ios-window-account-row:active {background:var(--drawer-glass-selection);}
+:root[data-platform="ios"] .ios-window-account-name strong {color:var(--ios-label);}
+:root[data-platform="ios"] .ios-window-account-name small,
+:root[data-platform="ios"] .ios-window-account-indicator {color:var(--ios-secondary);}
+:root[data-platform="ios"] .ios-window-account-row.active .ios-window-account-indicator {color:var(--ios-blue);}
+:root[data-platform="ios"] .ios-window-account-search {
+  background:var(--drawer-glass-selection);color:var(--ios-secondary);
+}
+:root[data-platform="ios"] .ios-window-account-search input {color:var(--ios-label);}
+:root[data-platform="ios"] .ios-window-account-search input::placeholder {color:var(--ios-secondary);}
+:root[data-platform="ios"] .ios-drawer-footer-tools,
+:root[data-platform="ios"] .ios-window-settings {
+  border:1px solid var(--drawer-glass-rim);
+  background:var(--drawer-glass-tool);
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim);
+}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+  :root[data-platform="ios"] .wx-mobile > .ios-drawer-overlay {background:var(--ios-bg);backdrop-filter:none;-webkit-backdrop-filter:none;}
+  :root[data-platform="ios"] .ios-drawer-panel {background:var(--ios-paper);mask-image:none;-webkit-mask-image:none;}
+}
+
+/* UIKit supplies the real glass on iOS. Plain translucent fallback only. */
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock {
+  border:0;box-shadow:none;background:var(--ios-glass-bg);
+  backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);
+}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock::before {display:none;}
+:root[data-platform="ios"] .wx-mobile .ios-three-tab-dock .mobile-nav-item.active {background:var(--ios-fill);}
+:root[data-platform="ios"] .ios-glass-circle,
+:root[data-platform="ios"] .ios-drawer-footer-tools,
+:root[data-platform="ios"] .ios-window-settings {
+  border:0;box-shadow:none;background:var(--ios-glass-bg);
+}
+:root[data-platform="ios"].native-chrome-live .ios-three-tab-dock,
+:root[data-platform="ios"].native-chrome-live .ios-glass-circle,
+:root[data-platform="ios"].native-drawer-live .ios-drawer-overlay {
+  opacity:0!important;
+}
+:root[data-platform="ios"] .ios-more-header {justify-content:space-between;min-height:66px;}
+.ios-more-spacer {flex:1}
+.ios-more-content {padding:10px 18px 100px;}
+.ios-more-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
+.ios-more-tile {
+  border:0;border-radius:26px;min-height:124px;aspect-ratio:1.48;
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;
+  padding:18px;color:var(--ios-label);text-align:left;background:#f0f0f2;
+  box-shadow:none;overflow:hidden;
+}
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile[data-mobile-screen="tools"] {background:#000;}
+:root[data-platform="ios"][data-theme="dark"] .ios-more-tile {background:#222;}
+.ios-more-tile strong {font-size:18px;font-weight:600;line-height:1.25;}
+.ios-more-symbol {color:var(--tile-color);display:grid;place-items:center;width:36px;height:36px;}
+.ios-more-symbol svg {width:32px;height:32px;stroke-width:2.2;}
+.ios-more-tile:active {transform:scale(.98);opacity:.8;}
+@media(max-width:350px){.ios-more-content{padding:7px 12px 100px}.ios-more-grid{gap:10px}.ios-more-tile{padding:14px;min-height:108px}.ios-more-tile strong{font-size:16px}}
+:root[data-platform="ios"].native-chrome-live .ios-glass-circle:not([data-native-chrome-id]) {opacity:1!important;}
+
+/* V2 */
+:root[data-platform="ios"] .wx-mobile .v2-list {
+  padding: 6px 16px calc(110px + env(safe-area-inset-bottom));
+  color:var(--ios-label);overflow-y:auto;min-height:0;flex:1;
+}
+.v2-list section,.v2-list summary {
+  background:var(--ios-paper);border-radius:18px;overflow:hidden;margin:0 0 16px;
+}
+.v2-list summary {padding:17px;font-weight:550;}
+.v2-list h2 {font-size:13px;font-weight:500;color:var(--ios-secondary);padding:10px 16px 2px;margin:0}
+.v2-list [hidden],.ios-window-account-list [hidden] {display:none!important}
+.v2-search {display:flex;align-items:center;gap:7px;background:var(--ios-fill);border-radius:22px;padding:0 13px;height:42px;margin:0 0 16px}
+.v2-search svg {width:18px;height:18px}
+.v2-search input {font-size:16px;background:transparent;border:0;outline:0;color:inherit;flex:1;min-width:0}
+:root[data-platform="ios"] .v2-list :is(.v21-setting,.ios-window-account-row) {
+ display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;min-height:55px;
+ background:transparent;border:0;border-radius:0;padding:7px 15px;margin:0;color:inherit;text-align:left;
+}
+.v2-list button+button {box-shadow:inset 0 .5px var(--ios-fill)}
+.v2-list .v21-setting strong {font-size:16px;font-weight:500;flex:1}
+.v2-list .v21-setting:after {content:'›';color:var(--ios-secondary);font-size:22px}
+.v2-list .v21-glyph {order:-1;position:static;display:grid;place-items:center;width:29px;height:29px;border-radius:8px;background:var(--tile-color);color:white}
+.v2-list .v21-glyph svg {width:18px;height:18px}
+.v2-list .ios-window-account-indicator {width:auto;white-space:nowrap}
+:root[data-platform="ios"] .v2-list .ios-window-account-row:not(.active) .ios-window-account-indicator {color:#df7600}
+.ios-edge-swipe {left:auto;right:0}
+:root[data-platform="ios"] .ios-drawer-panel {left:auto;right:0;width:78%;margin-left:auto;mask-image:none;-webkit-mask-image:none;animation:none}
+:root[data-platform="ios"] .wx-mobile .v2-list button.v21-setting {
+  display:grid;grid-template-columns:30px minmax(0,1fr) 14px;align-items:center;
+  height:auto;min-height:54px;aspect-ratio:auto;gap:12px;box-sizing:border-box;
+}
+.v21-setting .v21-glyph {grid-area:1/1;flex:none}
+.v21-setting strong {grid-area:1/2;text-align:left}
+.v21-setting::after {grid-area:1/3}
+.v21-setting:active,.v21-account:active {opacity:.63}
+:root[data-platform="ios"] .wx-mobile .v21-edit {
+  font-size:16px;color:var(--ios-blue);background:none;border:none;white-space:nowrap;
+  padding:0 6px;min-width:48px;min-height:44px;flex-shrink:0;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .ios-minimal-header {
+  gap:7px;min-height:58px;padding-inline:14px;
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .ios-minimal-header .mobile-im-title {font-size:clamp(19px,5.6vw,24px);white-space:nowrap}
+.v21-accounts {background:var(--ios-paper);border-radius:18px;overflow:hidden;width:100%;flex-shrink:0}
+.v21-account {
+  display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:12px;
+  min-height:62px;box-sizing:border-box;width:100%;text-align:left;padding:9px 16px;
+  color:var(--ios-label);border:0;background:none;border-radius:0;position:relative;
+}
+.v21-account+.v21-account:before {content:"";position:absolute;top:0;left:64px;right:0;height:.5px;background:var(--ios-separator)}
+.v21-logo {display:grid;place-items:center;width:36px;height:36px;overflow:hidden;border-radius:10px}
+.v21-logo :is(img,svg,.qq-logo-img) {width:30px;height:30px;object-fit:contain}
+.v21-label {min-width:0;display:grid;gap:3px}
+.v21-label>* {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.v21-label strong {font-size:16px;font-weight:550}
+.v21-label small {font-size:13px;color:var(--ios-secondary)}
+.v21-warn {font-size:13px;color:#c66a00}
+.v21-check {color:var(--ios-blue);font-size:18px}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-backdrop {position:fixed!important;inset:0;background:#0003;z-index:10000!important}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-menu {
+  position:fixed!important;inset:auto 10px calc(10px + env(safe-area-inset-bottom,0px));z-index:10001!important;
+  width:calc(100% - 20px);min-width:0;max-height: min(72dvh,580px);box-sizing:border-box;overflow-y:auto;
+  background:var(--ios-paper);color:var(--ios-label);padding:10px 14px 14px;border-radius:24px;
+  display:flex;flex-direction:column;overscroll-behavior:contain;
+}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-menu > * {flex-shrink:0}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-menu .mobile-quick-item {display:flex;align-items:center;gap:12px;background:none;color:var(--ios-label);border:none;text-align:left;min-height:50px}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-menu .mobile-quick-item[hidden] {display:none}
+.v21-add-title {display:flex;justify-content:space-between;align-items:center;padding-left:10px;font-size:20px}
+.v21-add-title button {color:var(--ios-secondary);background:none;border:0;width:44px;height:44px;font-size:24px}
+#v21-platform {width:100%;height:42px;padding:0 14px;border:0;border-radius:15px;font-size:16px;background:var(--ios-fill);color:inherit;margin:6px 0}
+#v21-restore {position:absolute;z-index:20;top:62%;right:0;width:44px;height:44px;border:none;border-radius:24px 0 0 24px;background:var(--ios-glass-regular);color:var(--ios-label);backdrop-filter:blur(18px)}
+#v21-restore svg {width:20px;height:20px}
+#v21-restore[hidden] {display:none}
+:root[data-platform="ios"].native-chrome-live .ios-account-filter {opacity:0}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="window"] .mobile-im-body.v21-full {padding-bottom:0}
+
+:root[data-platform="ios"] .v2-list .ios-window-account-row {min-height:62px}
+:root[data-platform="ios"] .v2-list .ios-window-account-logo {width:36px;height:36px;flex-basis:36px;border-radius:10px}
+:root[data-platform="ios"] .v2-list .ios-window-account-row.active .ios-window-account-indicator {font-size:14px}
+:root[data-platform="ios"] .wx-mobile .v2-list .v21-setting:active {background:var(--ios-fill)}
+:root[data-platform="ios"] .wx-mobile > .mobile-quick-menu .mobile-quick-item:active {background:var(--ios-fill)}
+
+/* Shared detail-page rhythm and legible, grouped content. */
+:root[data-platform="ios"] .wx-mobile[data-detail="true"] {background:var(--ios-bg)}
+:root[data-platform="ios"] .wx-mobile[data-detail="true"] .ios-minimal-header {
+  min-height:60px;padding:8px 15px;gap:10px;align-items:center
+}
+:root[data-platform="ios"] .wx-mobile[data-detail="true"] .ios-minimal-header .mobile-im-title {
+  font-size:clamp(19px,5.6vw,24px);font-weight:680;line-height:1.25;letter-spacing:-.4px;
+}
+.v22-count {float:right;font-size:12px;font-weight:600;line-height:20px;min-width:20px;padding:0 5px;text-align:center;border-radius:14px;background:var(--ios-blue);color:white}
+.v22-empty {padding:54px 18px;text-align:center;font-size:16px;color:var(--ios-label)}
+.v22-empty p {font-size:14px;color:var(--ios-secondary);margin-top:6px}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-list {
+  border-radius:18px;margin:6px 16px 20px;overflow:hidden;background:var(--ios-paper);padding:0 14px
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-mob-chat-row {
+  min-height:66px;padding:10px 0;gap:12px;align-items:center;border-radius:0
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-chat-preview {font-size:13px;color:var(--ios-secondary);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .wx-chat-avatar {width:40px;height:40px;flex:0 0 40px}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"]:not(.ios-list-editing) :is(.wx-chat-sub-ops,.mob-drag-handle,.wx-micro-badge){display:none}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="chats"] .mobile-im-scroll {padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="me"] .me-scroll-content {padding:6px 16px 32px;display:flex;flex-direction:column;gap:0}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="me"] :is(.me-section,.me-profile-card,.v22-about),
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab :is(.ios-collab-actions,.ios-minimal-list) {
+  background:var(--ios-paper);border:none;border-radius:18px;box-shadow:none;overflow:hidden;margin:0 0 16px;flex-shrink:0;color:var(--ios-label)
+}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="me"] .me-profile-card {display:flex;align-items:center;padding:15px;min-height:78px;gap:12px}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="me"] .me-profile-meta {min-width:0;text-align:left;flex:1}
+:root[data-platform="ios"] .wx-mobile .me-scroll-content .me-cell,
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab :is(.ios-collab-primary,.ios-collab-secondary,.ios-minimal-group) {
+  display:flex;flex-direction:row;align-items:center;gap:12px;min-height:54px;width:100%;padding:10px 15px;
+  border:0;border-radius:0;background:transparent;box-shadow:none;text-align:left;color:var(--ios-label);aspect-ratio:auto
+}
+:root[data-platform="ios"] .wx-mobile .me-cell .me-cell-icon {display:grid;place-items:center;width:29px;height:29px;border-radius:8px;background:var(--ios-blue);color:white}
+:root[data-platform="ios"] .wx-mobile .me-cell:nth-child(even) .me-cell-icon {background:#6965ce}
+:root[data-platform="ios"] .wx-mobile .me-cell .me-cell-icon svg {width:18px;height:18px}
+:root[data-platform="ios"] .wx-mobile .me-cell .me-cell-label {font-size:16px;font-weight:500}
+:root[data-platform="ios"] .wx-mobile .me-cell .me-cell-sub {display:none}
+:root[data-platform="ios"] .wx-mobile .me-scroll-content .me-section-title,
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-minimal-section-title {font-size:13px;color:var(--ios-secondary);font-weight:500;margin:4px 12px 8px}
+.v22-about summary {padding:16px;font-size:16px}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab {padding:6px 16px calc(105px + env(safe-area-inset-bottom))}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-collab-actions {gap:0}
+.ios-minimal-collab .ios-collab-actions svg {color:var(--ios-blue)}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab button+button,
+:root[data-platform="ios"] .wx-mobile .me-scroll-content .me-cell+.me-cell {box-shadow:inset 0 .5px var(--ios-separator)}
+:root[data-platform="ios"] .wx-mobile :is(.v22-about,.v2-list) summary {display:flex;align-items:center;justify-content:space-between;list-style:none}
+:root[data-platform="ios"] .wx-mobile :is(.v22-about,.v2-list) summary::-webkit-details-marker {display:none}
+:root[data-platform="ios"] .wx-mobile :is(.v22-about,.v2-list) summary:after {content:'›';font-size:21px;line-height:1;color:var(--ios-secondary)}
+:root[data-platform="ios"] .wx-mobile details[open]>summary:after {transform:rotate(90deg)}
+/* One sheet language for settings, sync, quota, notes, proxies and editing. */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card:not(.media-preview-modal-card) {
+  border:0;border-radius:26px 26px 0 0;background:var(--ios-bg)!important;color:var(--ios-label);
+  box-shadow:0 -8px 32px #0001;backdrop-filter:none;-webkit-backdrop-filter:none;max-width:100%;box-sizing:border-box
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-title {
+  font-size:21px;font-weight:680;letter-spacing:-.4px;color:var(--ios-label);line-height:1.3;text-align:left;overflow-wrap:anywhere
+}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.modal-desc,.modal-hint,.sync-section-title,.tpl-item-sub) {line-height:1.45;font-size:13px;color:var(--ios-secondary);overflow-wrap:anywhere}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.sync-section,.tpl-list,.ext-agent-list,.dash-kpi-grid,.proxy-pool-col,.settings-tabs,.knowledge-tabs,.ai-note-toggle-row) {
+  background:var(--ios-paper);border:0;box-shadow:none;border-radius:16px;min-width:0
+}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.tpl-item,.ext-agent-item,.setting-row,.pool-account-item) {
+  background:var(--ios-paper);border:0;box-shadow:none;min-width:0;gap:10px;padding:12px;border-radius:12px
+}
+:root[data-platform="ios"] .wx-mobile .modal-card .setting-row {min-height:52px;align-items:center;flex-wrap:wrap}
+:root[data-platform="ios"] .wx-mobile .modal-card .setting-row .setting-label {flex:1 1 150px;min-width:0;font-size:15px;color:var(--ios-label);line-height:1.45}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) :is(.modal-input,.modal-textarea,.setting-select) {
+  background:var(--ios-paper);border:1px solid var(--ios-separator);border-radius:14px;color:var(--ios-label);padding:10px 12px;max-width:100%;box-sizing:border-box
+}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.settings-tabs,.knowledge-tabs,.dash-filter-group) {display:flex;overflow-x:auto;flex-wrap:nowrap;padding:4px;gap:4px;scrollbar-width:none}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.settings-tab-btn,.knowledge-tab,.wx-tool-chip) {flex-shrink:0;white-space:nowrap;border-radius:16px;box-shadow:none;min-height:36px}
+:root[data-platform="ios"] .wx-mobile .modal-card .modal-footer {gap:10px;flex-wrap:wrap;border-top:0;background:transparent}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-footer .btn {min-height:44px;border-radius:22px;padding:8px 16px;font-size:15px;font-weight:550}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-head-row .modal-desc {display:none}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-grid {gap:0;padding:6px}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-card {padding:10px;box-shadow:none;border:none;background:transparent}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-val {font-size:23px}
+@media(max-width:500px) {
+  :root[data-platform="ios"] .wx-mobile .proxy-pool-modal .proxy-pool-grid {grid-template-columns:minmax(0,1fr);gap:12px}
+  :root[data-platform="ios"] .wx-mobile .modal-card :is(.tpl-item,.ext-agent-item,.ext-form-head,.proxy-pool-modal-head) {flex-wrap:wrap}
+}
+
+:root[data-platform="ios"] .wx-mobile .yc-list.v2-list {padding:6px 16px calc(108px + env(safe-area-inset-bottom,0px));display:block}
+.yc-list.v2-list section {margin-bottom:14px;border-radius:16px}
+:root[data-platform="ios"] .wx-mobile .yc-list.v2-list button.yc-row {
+  display:grid;grid-template-columns:24px minmax(0,1fr) auto 10px;
+  padding:9px 15px;gap:11px;min-height:50px;align-items:center;color:var(--ios-label);
+}
+:root[data-platform="ios"] .wx-mobile .yc-list button.yc-row svg.yc-symbol {
+  display:block;visibility:visible;opacity:1;position:static;width:22px;height:22px;grid-area:1/1;color:#285479;
+}
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile .yc-list button.yc-row svg.yc-symbol {color:#a5d4ff}
+.yc-list .yc-row svg.yc-symbol path {stroke:currentColor;fill:none}
+.yc-list .yc-row strong {font-weight:450;font-size:16px;line-height:1.35}
+.yc-list .yc-row span {grid-area:1/3;color:var(--ios-secondary);font-size:14px}
+.yc-list .yc-row.v21-setting:after {grid-area:1/4;content:"";width:7px;height:7px;border:solid currentColor;border-width:1.65px 1.65px 0 0;transform:rotate(45deg);opacity:.65}
+#theme-toggle-btn.yc-row:after {visibility:hidden}
+:root[data-platform="ios"] .settings-modal-card .settings-tabs {display:flex;gap:4px;padding:4px;overflow-x:auto;flex-wrap:nowrap;border-radius:14px;background:var(--ios-fill)}
+:root[data-platform="ios"] .settings-modal-card .settings-tab-btn {flex:1 0 auto;white-space:nowrap;font-size:14px;padding:7px 11px;min-height:38px;border-radius:11px}
+:root[data-platform="ios"] :is(.settings-modal-card,.brain-modal-card,.sync-modal-card) .setting-field {padding:10px 12px;margin:0 0 9px;gap:6px;border-radius:13px;min-width:0}
+:root[data-platform="ios"] :is(.settings-modal-card,.brain-modal-card,.sync-modal-card) :is(.modal-desc,.setting-hint,.field-hint) {font-size:13px;line-height:1.45;margin:4px 0;overflow-wrap:anywhere}
+:root[data-platform="ios"] .settings-modal-card .settings-tab-body {gap:8px;padding:10px 0;min-height:0;overflow-y:auto}
+:root[data-platform="ios"] #v21-restore {width:46px;height:46px;border-radius:50%;right:-14px;border:1px solid #ffffff66;box-shadow:0 2px 9px #0002}
+
+/* Same optical size and neutral backing on both themes. */
+:root[data-platform="ios"] .wx-mobile :is(.v21-logo,.ios-window-account-logo,.ios-chooser-row .ios-minimal-avatar) {
+  display:grid;place-items:center;width:36px;height:36px;flex:0 0 36px;overflow:hidden;
+  border-radius:10px;background:#fff;box-shadow:0 0 0 .5px #8091a640,0 1px 3px #1721310d;
+}
+:root[data-platform="ios"] .wx-mobile :is(.v21-logo,.ios-window-account-logo,.ios-chooser-row .ios-minimal-avatar) :is(img,.group-provider-tag) {
+  display:grid;place-items:center;width:36px;height:36px;max-width:none;max-height:none;object-fit:contain;border-radius:0;box-sizing:border-box;filter:none;opacity:1;font:600 15px/1 system-ui;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item .mobile-quick-logo {
+  width:29px;height:29px;display:grid;place-items:center;flex:0 0 29px;border-radius:8px;filter:none;box-sizing:border-box;object-fit:contain;box-shadow:0 0 0 .5px #8091a640;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item img.mobile-quick-logo {background:#fff}
+:root[data-platform="ios"] .wx-mobile :is(.v21-logo,.ios-window-account-logo,.ios-chooser-row .ios-minimal-avatar,.mobile-quick-item) img.mono-dark-logo {padding:5px;filter:none;background:#fff}
+:root[data-platform="ios"] .wx-mobile :is(.v21-logo,.ios-window-account-logo,.ios-chooser-row .ios-minimal-avatar,.mobile-quick-item) img[src$="/dot.png"] {padding:3px;background:#f4f6fc}
+
+:root[data-platform="ios"] .wx-mobile > .pk-picker.mobile-quick-menu {padding:8px 14px 16px;height:auto;gap:4px}
+.pk-platforms {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:5px 0}
+:root[data-platform="ios"] .wx-mobile > .pk-picker.mobile-quick-menu .mobile-quick-item {
+  min-width:0;width:100%;display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;
+  background:var(--ios-fill);border-radius:15px;padding:13px 4px;min-height:85px;
+}
+:root[data-platform="ios"] .wx-mobile > .pk-picker.mobile-quick-menu .mobile-quick-item[hidden] {display:none}
+:root[data-platform="ios"] .wx-mobile > .pk-picker.mobile-quick-menu .mobile-quick-item:active {background:var(--ios-blue-fill);transform:scale(.97)}
+:root[data-platform="ios"] .wx-mobile > .pk-picker .mobile-quick-item .mobile-quick-logo {width:34px;height:34px;flex:0 0 34px;border-radius:10px}
+.pk-platforms button span:last-child {font:500 13px/1.25 system-ui;max-width:100%;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pk-no-platform {text-align:center;color:var(--ios-secondary);font-size:14px}
+:root[data-platform="ios"] .wx-mobile .v2-list .ios-window-account-row.active {
+  background:linear-gradient(110deg,#568bcd22,#7bb9e609);box-shadow:inset 3px 0 #4786cf;min-height:70px;
+}
+:root[data-platform="ios"] .wx-mobile .v2-list .ios-window-account-row.active .ios-window-account-indicator {font-size:13px;font-weight:500}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-collab-actions {
+  display:grid;grid-template-columns:1fr 1fr;gap:10px;background:none;box-shadow:none;margin:0 0 16px;overflow:visible;
+}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-collab-actions button {
+  background:var(--ios-paper);border:0;border-radius:15px;gap:8px;display:flex;align-items:center;justify-content:center;
+  min-height:52px;padding:8px 4px;box-shadow:none;color:var(--ios-label);
+}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-collab-actions button:first-child {background:var(--ios-blue-fill);color:var(--ios-blue)}
+:root[data-platform="ios"] .wx-mobile .ios-minimal-collab .ios-collab-actions button:active {opacity:.6}
+.ios-collab-actions button strong {font-size:15px;font-weight:550}
+.ios-collab-actions button svg {width:20px;height:20px}
+.ios-minimal-collab .ios-minimal-empty {text-align:center;padding-top:15vh}
+:root[data-platform="ios"] .wx-mobile :is(.group-knowledge-modal-card,.group-modal-card,.proxy-pool-modal,.sync-modal-card) .modal-title {font-size:20px;line-height:1.3;letter-spacing:-.3px}
+:root[data-platform="ios"] .wx-mobile :is(.group-knowledge-modal-card,.group-modal-card,.proxy-pool-modal,.sync-modal-card) :is(.modal-hint,.modal-desc,.sync-relay-toggle) {font-size:13px;line-height:1.45;overflow-wrap:anywhere;margin:5px 0}
+:root[data-platform="ios"] .wx-mobile .sync-relay-toggle {display:flex;align-items:flex-start;gap:9px;min-height:42px;padding:7px 0}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-grid {display:grid;grid-template-columns:1fr 1fr;padding:4px 8px;border-radius:16px;background:var(--ios-paper)}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-card {display:flex;flex-direction:column-reverse;justify-content:flex-end;gap:3px;padding:10px;min-width:0}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-label {font-size:12px;white-space:normal}
+:root[data-platform="ios"] .wx-mobile .ios-window-large-icon:has(img) {width:58px;height:58px;background:#fff;overflow:hidden;border-radius:16px}
+:root[data-platform="ios"] .wx-mobile .ios-window-large-icon img {width:100%;height:100%;object-fit:contain;box-sizing:border-box;filter:none}
+:root[data-platform="ios"] .wx-mobile .ios-window-large-icon img.mono-dark-logo {padding:8px}
+:root[data-platform="ios"] .wx-mobile .pk-platforms button span:last-child {white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+:root[data-platform="ios"] .wx-mobile .ios-window-account-name {overflow:hidden}
+:root[data-platform="ios"] .wx-mobile .ios-window-account-indicator {flex-shrink:0}
+@media (max-height:500px) {
+  :root[data-platform="ios"] .wx-mobile > .pk-picker.mobile-quick-menu {max-height:calc(100dvh - 32px - env(safe-area-inset-bottom,0px))}
+}
+
+/* Same quiet semantic surface during account handoff; no white placeholder. */
+.ios-window-loading {flex:1;min-height:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:var(--ios-bg);color:var(--ios-secondary);font-size:14px}
+.ios-window-spinner {display:block;position:relative;width:88px;height:72px;color:var(--ios-secondary)}
+.ios-window-spinner::before,.ios-window-spinner::after {content:"";position:absolute;width:54px;height:41px;border-radius:13px;border:1px solid color-mix(in srgb,currentColor 22%,transparent);background:color-mix(in srgb,var(--ios-bg) 89%,currentColor 11%);box-shadow:inset 0 1px 0 color-mix(in srgb,currentColor 7%,transparent)}
+.ios-window-spinner::before {left:7px;top:7px;animation:ios-pane-back 1.25s ease-in-out infinite}
+.ios-window-spinner::after {right:7px;bottom:7px;background:color-mix(in srgb,var(--ios-bg) 96%,currentColor 4%);animation:ios-pane-front 1.25s ease-in-out infinite}
+@keyframes ios-pane-back {0%,100%{transform:none}32%{transform:translate(-7px,-5px) rotate(-4deg)}68%{transform:translate(5px,4px)}}
+@keyframes ios-pane-front {0%,100%{transform:none}32%{transform:translate(7px,5px) rotate(4deg)}68%{transform:translate(-5px,-4px)}}
+@media (prefers-reduced-motion:reduce){.ios-window-spinner::before,.ios-window-spinner::after{animation:none}}
+
+/* PaneKit – platform navigation */
+.pk-groups {display:flex;align-items:center;position:relative;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;flex-shrink:0;margin:0 -2px 12px;padding:0 2px;min-height:44px}
+.pk-groups::-webkit-scrollbar {display:none}
+:root[data-platform="ios"] .wx-mobile .pk-groups button {background:var(--ios-fill);border:none;box-shadow:none;border-radius:22px;color:var(--ios-secondary);font-size:14px;font-weight:510;min-height:42px;padding:0 14px;white-space:nowrap;display:flex;gap:6px;align-items:center;flex:none;max-width:190px;overflow:hidden}
+:root[data-platform="ios"] .wx-mobile .pk-groups button[aria-pressed="true"] {background:var(--ios-blue-fill);color:var(--ios-blue);font-weight:630}
+.pk-groups small {font-size:12px;opacity:.82;font-variant-numeric:tabular-nums}
+.pk-home .v2-search {margin-bottom:8px}
+.pk-no-result {text-align:center;font-size:14px;color:var(--ios-secondary);padding-block:22px}
+.pk-no-result[hidden] {display:none}
+:root[data-platform="ios"] .wx-mobile .pk-home .ios-window-account-row.active {min-height:74px;box-shadow:none;border-radius:18px;background:linear-gradient(120deg,#3487e61a,#8dc2df08)}
+:root[data-platform="ios"] .wx-mobile .pk-home .ios-window-account-row.active .ios-window-account-indicator {font-weight:570;line-height:24px;padding-inline:9px;background:var(--ios-blue-fill);border-radius:12px}
+:root[data-platform="ios"] .wx-mobile .pk-home .ios-window-account-row:not(.active) {box-shadow:none;position:relative}
+.pk-home .ios-window-account-row+.ios-window-account-row:before {content:"";position:absolute;inset:0 0 auto 65px;height:.5px;background:var(--ios-separator)}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.pk-disclosure,.pk-compose) {display:block;margin:8px 0;flex-shrink:0;min-width:0;background:var(--ios-paper);border-radius:15px;box-shadow:none;padding:0 14px;border:0}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.pk-disclosure,.pk-compose)[open] {padding-bottom:12px}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.pk-disclosure,.pk-compose)>summary {display:flex;align-items:center;justify-content:space-between;color:var(--ios-label);font-size:16px;font-weight:550;min-height:50px;list-style:none;cursor:pointer}
+.pk-disclosure summary::-webkit-details-marker,.pk-compose summary::-webkit-details-marker {display:none}
+.pk-disclosure summary:after,.pk-compose summary:after {content:"›";font-size:21px;color:var(--ios-secondary)}
+.pk-disclosure .modal-input {width:100%;margin-bottom:9px}
+.pk-disclosure .modal-desc {display:block;margin:8px 0}
+:root[data-platform="ios"] .wx-mobile .pk-account-sheet #modal-alias-input {min-height:52px;width:100%;border:0;font-size:16px;background:var(--ios-paper);border-radius:15px}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.preset-chips,.custom-site-presets) {display:flex;flex-wrap:nowrap;overflow-x:auto;gap:7px;scrollbar-width:none;flex-shrink:0}
+:root[data-platform="ios"] .wx-mobile .modal-card .preset-chip {border:0;border-radius:14px;flex-shrink:0;min-height:40px;padding-inline:14px;color:var(--ios-blue);background:var(--ios-blue-fill)}
+:root[data-platform="ios"] .wx-mobile .custom-site-presets .skill-presets-label {display:none}
+:root[data-platform="ios"] .wx-mobile .modal-card .skill-editor-box:not(.pk-compose) {display:flex;flex-direction:column;border-radius:17px;gap:10px;box-shadow:none;min-width:0;padding:12px;background:var(--ios-paper);border:0}
+:root[data-platform="ios"] .wx-mobile .modal-card .skill-editor-box .sync-inline-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+:root[data-platform="ios"] .wx-mobile .modal-card .skill-editor-box :is(input,textarea) {min-width:0;width:100%;font-size:16px}
+.pk-total {font-size:14px;font-weight:500;color:var(--ios-secondary)}
+:root[data-platform="ios"] .wx-mobile .modal-card:has(#notes-mobile-search-input) .ai-note-toggle-row {padding:10px 14px;background:transparent;gap:8px}
+:root[data-platform="ios"] .wx-mobile .modal-card:has(#notes-mobile-search-input) .tpl-list {display:flex;gap:0;background:var(--ios-paper);padding:0 15px;max-height:none;flex-shrink:0}
+:root[data-platform="ios"] .wx-mobile .modal-card .tpl-item[data-open-note-id] {padding:14px 0;border-radius:0;border-bottom:.5px solid var(--ios-separator);background:transparent}
+:root[data-platform="ios"] .wx-mobile .modal-card .tpl-preview {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.5;font-size:14px;white-space:normal;color:var(--ios-secondary);overflow:hidden;overflow-wrap:anywhere}
+:root[data-platform="ios"] .wx-mobile .modal-card .tpl-item-head {display:flex;align-items:baseline;gap:7px;min-width:0}
+.tpl-item-head .wx-chat-time {margin-left:auto;white-space:nowrap}
+.pk-usage {display:none}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .pk-usage {display:block;background:var(--ios-fill);height:5px;flex:none;border-radius:5px;overflow:hidden}
+.pk-usage i {display:block;height:100%;background:var(--ios-blue);border-radius:5px}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-grid {gap:0;background:transparent;padding:0}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-card {flex-direction:row;justify-content:space-between;align-items:center;gap:5px;border-bottom:.5px solid var(--ios-separator);border-radius:0;padding:12px 9px}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-val {font-weight:600;font-size:20px;font-variant-numeric:tabular-nums}
+@media(max-width:370px) {
+  :root[data-platform="ios"] .wx-mobile .dashboard-modal-card .dash-kpi-grid {grid-template-columns:1fr}
+  :root[data-platform="ios"] .wx-mobile .modal-card .skill-editor-box .sync-inline-row {grid-template-columns:1fr}
+}
+:root[data-platform="ios"] .wx-mobile .group-bubble.user {border-radius:19px 19px 6px 19px;background:var(--ios-blue-fill);color:var(--ios-label);box-shadow:none;border:0;padding:11px 15px}
+:root[data-platform="ios"] .wx-mobile .group-bubble.assistant:not(.needs-auth) {border:0;box-shadow:none;background:transparent;color:var(--ios-label);line-height:1.65;padding:4px 1px}
+:root[data-platform="ios"] .wx-mobile .group-composer .composer-input-box {border:.5px solid var(--ios-separator);background:var(--ios-paper);border-radius:22px;padding:6px 10px;box-shadow:0 4px 18px #00000008}
+@media(prefers-reduced-motion:no-preference) {
+  .ios-window-spinner:before {animation:pk-retreat .52s cubic-bezier(.16,.77,.23,1) both}
+  .ios-window-spinner:after {animation:pk-arrive .52s cubic-bezier(.16,.77,.23,1) both,pk-sheen 1.65s linear infinite;background-image:linear-gradient(105deg,transparent 32%,color-mix(in srgb,currentColor 12%,transparent) 50%,transparent 68%);background-size:250% 100%}
+}
+@keyframes pk-retreat {0%{transform:translate(9px,8px) scale(1.1)}38%{transform:translate(-14px,-4px) perspective(430px) rotateY(-19deg) scale(.85)}100%{transform:none}}
+@keyframes pk-arrive {0%{transform:translateX(42px) perspective(430px) rotateY(35deg) scale(.76);opacity:0}75%{transform:translateX(-2px) scale(1.03);opacity:1}100%{transform:none}}
+@keyframes pk-sheen {0%{background-position:150% 0}60%,100%{background-position:-60% 0}}
+
+:root[data-platform="ios"] .pk-home [data-pk-order],
+:root[data-platform="ios"] .pk-home [data-pk-order] * {
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none
+}
+:root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting {overflow-anchor:none;overscroll-behavior:contain}
+:root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting section {overflow:visible}
+:root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting [data-pk-order] {position:relative;transition:transform .15s ease-out}
+:root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting .ios-window-account-row.pk-lift {
+  z-index:8;transition:none;opacity:1;border-radius:17px;background:var(--ios-paper);
+  box-shadow:0 10px 26px #0002,0 1px 5px #0001,inset 0 0 0 1px #5896dd55;
+}
+:root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting .pk-lift:before {display:none}
+@media(prefers-reduced-motion:reduce) {
+  :root[data-platform="ios"] .wx-mobile .pk-home.pk-sorting [data-pk-order] {transition:none}
+}
+:root[data-platform="ios"] .modal-card.pk-backup{overflow-y:auto;display:flex;flex-direction:column;gap:16px}
+:root[data-platform="ios"] .pk-backup section{flex:none;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;text-align:left}
+:root[data-platform="ios"] .pk-backup section+section{border-top:1px solid var(--border);padding-top:18px}
+:root[data-platform="ios"] .pk-backup p{font-size:13px;line-height:1.5;color:var(--text-muted);margin:0;overflow-wrap:anywhere}
+:root[data-platform="ios"] .pk-backup :is(.btn,.modal-input,.pk-file){min-height:46px;width:100%;box-sizing:border-box;border-radius:14px;font-size:16px}
+:root[data-platform="ios"] .pk-backup .pk-file{position:relative;background:var(--bg-soft);color:var(--primary);text-align:center;line-height:46px;padding:0 12px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+:root[data-platform="ios"] .pk-backup .pk-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0}

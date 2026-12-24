@@ -1,0 +1,70 @@
+name: PaneKit iOS unsigned IPA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      IPHONEOS_DEPLOYMENT_TARGET: '16.0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Prepare Xcode and native tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          # V2.7 was built with Xcode 26.2; fail clearly if that SDK is absent.
+          test -d /Applications/Xcode_26.2.app
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+          for tool in xcodegen libimobiledevice; do
+            brew list "$tool" >/dev/null 2>&1 || brew install "$tool"
+          done
+          command -v pod >/dev/null || brew install cocoapods
+          if ! command -v go >/dev/null 2>&1 || ! go version | grep -Eq 'go1\.(25|26|27|28)'; then
+            brew install go@1.25
+            echo "$(brew --prefix go@1.25)/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Generate iOS icons
+        run: |
+          set -euo pipefail
+          for icon in src-tauri/icons/ios/*.png; do
+            width="$(sips -g pixelWidth "$icon" | awk '/pixelWidth:/ {print $2}')"
+            height="$(sips -g pixelHeight "$icon" | awk '/pixelHeight:/ {print $2}')"
+            sips -s format png -z "$height" "$width" panekit-logo.jpg --out "$icon" >/dev/null
+          done
+      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/build-ios-ipa.sh
+      - name: Verify IPA bundle
+        run: |
+          mkdir -p delivery
+          cp src-tauri/target/ios/account-manager-ios-unsigned.ipa delivery/PaneKit-V2.7-Unsigned.ipa
+          python3 - <<'PY'
+          import zipfile, plistlib
+          with zipfile.ZipFile('delivery/PaneKit-V2.7-Unsigned.ipa') as z:
+              assert z.testzip() is None
+              plists=[p for p in z.namelist() if p.startswith('Payload/') and p.endswith('.app/Info.plist') and p.count('/')==2]
+              assert len(plists)==1,plists
+              info=plistlib.loads(z.read(plists[0]))
+              root=plists[0].rsplit('/',1)[0]
+              assert info['CFBundleDisplayName']=='PaneKit'
+              assert info['CFBundleIdentifier']=='com.ldjx.accountmanager'
+              assert root+'/OPEN_SOURCE_LICENSE.txt' in z.namelist()
+              assert not any(p.startswith(root+'/_CodeSignature/') for p in z.namelist())
+              print(info['CFBundleIdentifier'],info['CFBundleShortVersionString'])
+          PY
+          cd delivery
+          shasum -a 256 PaneKit-V2.7-Unsigned.ipa > sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PaneKit-V2.7-Unsigned
+          path: delivery/*

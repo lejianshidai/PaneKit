@@ -1,0 +1,307 @@
+/*
+ * iOS 27-style custom Liquid Glass presentation for the existing Tauri webview.
+ * Glass is reserved for the control layer above readable solid content.
+ * The tab lens is driven by liquid_glass.ts (spring deformation, drag, magnify).
+ * Apple's native UIKit/SwiftUI material is not directly available in CSS.
+ */
+:root[data-platform="ios"] {
+  --ios-glass-bg: rgba(250,251,255,.54);
+  --ios-glass-regular: rgba(250,251,255,.91);
+  --ios-glass-rim: rgba(255,255,255,.96);
+  --ios-glass-edge: rgba(85,99,130,.17);
+  --ios-glass-shade: rgba(37,49,78,.10);
+  --ios-glass-highlight: rgba(255,255,255,.80);
+  --ios-glass-lens: rgba(218,227,242,.65);
+  --ios-glass-fallback: #f5f6fa;
+  --ios-glass-shadow: 0 10px 28px rgba(23,37,67,.13), 0 2px 7px rgba(28,40,68,.08);
+  --ios-dock-height: 66px;
+}
+:root[data-platform="ios"][data-theme="dark"] {
+  --ios-glass-bg: rgba(41,43,50,.60);
+  --ios-glass-regular: rgba(32,34,39,.93);
+  --ios-glass-rim: rgba(255,255,255,.24);
+  --ios-glass-edge: rgba(255,255,255,.13);
+  --ios-glass-shade: rgba(0,0,0,.34);
+  --ios-glass-highlight: rgba(255,255,255,.16);
+  --ios-glass-lens: rgba(110,125,151,.29);
+  --ios-glass-fallback: #28292e;
+  --ios-glass-shadow: 0 12px 32px #0007, 0 3px 8px #0005;
+}
+
+/* Float, instead of the old full-width bottom slab. Scrollable lists pass
+   behind the translucent dock, with enough bottom padding for the final row. */
+:root[data-platform="ios"] .wx-mobile.mobile-im-shell .mobile-im-scroll {
+  padding-bottom: calc(var(--ios-dock-height) + 32px + env(safe-area-inset-bottom,0px));
+  scrollbar-width:none;
+}
+:root[data-platform="ios"] .wx-mobile.mobile-im-shell .mobile-bottom-nav {
+  position:absolute; left:calc(13px + env(safe-area-inset-left,0px));
+  right:calc(13px + env(safe-area-inset-right,0px));
+  bottom:calc(9px + env(safe-area-inset-bottom,0px)); top:auto;
+  width:auto; height:var(--ios-dock-height); min-height:0;
+  display:flex; align-items:stretch; gap:3px; padding:4px;
+  border-radius:999px; border:1px solid var(--ios-glass-edge);
+  background:linear-gradient(155deg,var(--ios-glass-highlight) 0%,transparent 33%,transparent 70%,var(--ios-glass-shade) 100%),var(--ios-glass-bg);
+  box-shadow:var(--ios-glass-shadow),inset 0 1.5px 1px var(--ios-glass-rim),inset 0 -1px 2px var(--ios-glass-shade),inset 1px 0 3px var(--ios-glass-rim);
+  backdrop-filter:blur(20px) saturate(155%); -webkit-backdrop-filter:blur(20px) saturate(155%);
+  overflow:hidden; touch-action:none; z-index:20;
+}
+:root[data-platform="ios"] .wx-mobile.mobile-im-shell .mobile-bottom-nav::before {
+  content:""; position:absolute;inset:1px;pointer-events:none;border-radius:inherit;
+  border:1px solid var(--ios-glass-rim);opacity:.48;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-item {
+  min-height:0;border-radius:999px;gap:2px;padding:6px 2px;
+  background:transparent;color:var(--ios-label); font-weight:500;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-item.active {
+  color:var(--ios-blue);font-weight:650;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav:not([data-lg-lens-axis]) .mobile-nav-item.active {
+  background:var(--ios-glass-lens);
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-icon > svg {
+  width:24px;height:24px;stroke-width:1.85;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-label {
+  font-size:11px;line-height:1.2;font-weight:600;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .lg-lens,
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .lg-lens-tail {
+  display:block;border-radius:999px;box-sizing:border-box;
+  background:linear-gradient(145deg,var(--ios-glass-highlight),transparent 48%),var(--ios-glass-lens);
+  border:1px solid var(--ios-glass-edge);
+  box-shadow:inset 0 1.5px 2px var(--ios-glass-rim),inset 0 -1px 2px var(--ios-glass-shade),0 2px 8px var(--ios-glass-shade);
+}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .lg-lens-tail {box-shadow:none;}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-item:active .mobile-nav-icon {
+  transform:scale(.92);
+}
+:root[data-platform="ios"].ios-kb-open .wx-mobile .mobile-bottom-nav {display:none;}
+:root[data-platform="ios"].ios-kb-open .wx-mobile.mobile-im-shell .mobile-im-scroll {padding-bottom:20px;}
+
+/* Header tool clusters, floating search and contextual controls */
+:root[data-platform="ios"] .wx-mobile .mobile-im-header-actions {
+  gap:5px;align-items:center;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-plus-btn,
+:root[data-platform="ios"] .wx-mobile .mobile-sort-btn,
+:root[data-platform="ios"] .wx-mobile .ios-text-btn {
+  background:linear-gradient(140deg,var(--ios-glass-highlight),transparent 70%),var(--ios-glass-bg);
+  border:1px solid var(--ios-glass-edge); border-radius:999px;
+  box-shadow:0 3px 8px var(--ios-glass-shade),inset 0 1px 1px var(--ios-glass-rim);
+  backdrop-filter:blur(14px) saturate(145%);-webkit-backdrop-filter:blur(14px) saturate(145%);
+  height:44px;min-width:44px;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-sort-btn.active {
+  background:linear-gradient(145deg,var(--ios-glass-highlight),transparent),var(--ios-blue-fill);
+  color:var(--ios-blue);
+}
+:root[data-platform="ios"] .wx-mobile .ios-text-btn {padding:0 11px;}
+:root[data-platform="ios"] .wx-mobile .mobile-plus-btn {padding:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-search-bar {
+  border-radius:999px;border:1px solid var(--ios-glass-edge);
+  background:linear-gradient(160deg,var(--ios-glass-highlight),transparent 70%),var(--ios-glass-bg);
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim),0 2px 6px var(--ios-glass-shade);
+  backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);
+  padding-left:15px;padding-right:13px;
+}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill {border-radius:999px;}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill.active {
+  background:linear-gradient(145deg,var(--ios-glass-highlight),transparent 70%),var(--ios-blue-fill)!important;
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim);
+}
+:root[data-platform="ios"] .wx-mobile .mobile-quick-menu {
+  background:var(--ios-glass-regular);border:1px solid var(--ios-glass-edge);
+  box-shadow:var(--ios-glass-shadow),inset 0 1px 1px var(--ios-glass-rim);
+  border-radius:24px;backdrop-filter:blur(24px) saturate(145%);-webkit-backdrop-filter:blur(24px) saturate(145%);
+}
+
+/* Chat bars: fluid glass frame, with readable solid input field and send action. */
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-header,
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-header {
+  background:var(--ios-glass-regular);
+  backdrop-filter:blur(18px) saturate(145%);-webkit-backdrop-filter:blur(18px) saturate(145%);
+}
+:root[data-platform="ios"] .wx-mobile .mobile-chat-back-btn,
+:root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops .wx-hdr-btn,
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-right .wx-hdr-btn {
+  border-radius:999px; background:linear-gradient(145deg,var(--ios-glass-highlight),transparent 80%),var(--ios-glass-bg);
+  border:1px solid var(--ios-glass-edge);
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim),0 1px 4px var(--ios-glass-shade);
+}
+:root[data-platform="ios"] .wx-mobile .group-composer,
+:root[data-platform="ios"] .wx-mobile .direct-fullscreen-overlay .group-composer {
+  margin:2px calc(10px + env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) calc(10px + env(safe-area-inset-left,0px));
+  padding:8px 10px 4px;border-radius:29px;
+  border:1px solid var(--ios-glass-edge);
+  background:linear-gradient(150deg,var(--ios-glass-highlight),transparent 60%),var(--ios-glass-bg);
+  backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);
+  box-shadow:var(--ios-glass-shadow),inset 0 1px 1px var(--ios-glass-rim);
+}
+:root[data-platform="ios"] .wx-mobile .composer-input-box {
+  background:var(--ios-glass-regular);border-radius:24px;box-shadow:inset 0 1px 2px var(--ios-glass-shade);
+}
+:root[data-platform="ios"] .wx-mobile .group-send-btn {
+  background:linear-gradient(160deg,#4ca1ff,#0065d8 60%,#0058c4);box-shadow:inset 0 1px 2px #ffffffa0,0 3px 6px #0065d830;
+}
+:root[data-platform="ios"].ios-kb-open .wx-mobile .group-composer,
+:root[data-platform="ios"].ios-kb-open .wx-mobile .direct-fullscreen-overlay .group-composer {
+  margin:0;border-radius:20px 20px 0 0;padding-bottom:6px;backdrop-filter:none!important;
+  background:var(--ios-glass-regular);
+}
+
+/* Regular glass for long text/modal sheets (not fully clear). */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) {
+  background:rgba(15,20,31,.25);
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
+  border-radius:34px 34px 0 0;border:1px solid var(--ios-glass-edge);border-bottom:0;
+  background:var(--ios-glass-regular);box-shadow:0 -12px 35px var(--ios-glass-shade),inset 0 1.5px 1px var(--ios-glass-rim);
+  backdrop-filter:blur(32px) saturate(135%);-webkit-backdrop-filter:blur(32px) saturate(135%);
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .dashboard-modal-card {
+  background:var(--ios-glass-regular)!important;
+}
+:root[data-platform="ios"] .wx-mobile .modal-close-x {
+  background:linear-gradient(145deg,var(--ios-glass-highlight),transparent),var(--ios-glass-bg);
+  border:1px solid var(--ios-glass-edge);box-shadow:inset 0 1px 1px var(--ios-glass-rim);
+  border-radius:999px;
+}
+
+@media (max-width:360px) {
+  :root[data-platform="ios"] .wx-mobile .mobile-im-header-actions {gap:3px;}
+  :root[data-platform="ios"] .wx-mobile .ios-text-btn {padding:0 8px;}
+  :root[data-platform="ios"] .wx-mobile.mobile-im-shell .mobile-bottom-nav {left:9px;right:9px;}
+}
+@media (orientation:landscape) and (max-height:500px) {
+  :root[data-platform="ios"] {--ios-dock-height:54px;}
+  :root[data-platform="ios"] .wx-mobile.mobile-im-shell .mobile-bottom-nav {
+    left:calc(22px + env(safe-area-inset-left,0px));right:calc(22px + env(safe-area-inset-right,0px));
+    bottom:calc(5px + env(safe-area-inset-bottom,0px));padding:3px 5px;
+  }
+  :root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .mobile-nav-item {padding:2px;}
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-platform="ios"] {
+    --ios-glass-bg:var(--ios-glass-fallback);--ios-glass-regular:var(--ios-paper);
+    --ios-glass-highlight:transparent;
+  }
+  :root[data-platform="ios"] .wx-mobile * {
+    backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+  }
+}
+:root[data-platform="ios"][data-perf-mode="true"] {
+  --ios-glass-bg:var(--ios-glass-fallback);--ios-glass-regular:var(--ios-paper);
+}
+:root[data-platform="ios"][data-perf-mode="true"] .wx-mobile * {
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+}
+/* Keep longer select values within the inset settings rows on narrow phones. */
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .setting-row > .setting-select {
+  min-width:0;max-width:60%;width:auto;flex:0 1 60%;text-overflow:ellipsis;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .setting-row > .setting-label {
+  min-width:72px;overflow-wrap:break-word;word-break:normal;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-tabs {
+  background:var(--ios-glass-bg);border:1px solid var(--ios-glass-edge);border-radius:999px;
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim);padding:4px;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-tab-btn {
+  min-height:36px;border-radius:999px;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-tab-btn.active {
+  background:var(--ios-glass-lens);box-shadow:inset 0 1px 1px var(--ios-glass-rim),0 2px 4px var(--ios-glass-shade);
+}
+
+/* Task-first workspace. This is a new information architecture, not a skin
+   of the settings list: continuation, AI selection, collaboration, then setup. */
+:root[data-platform="ios"] .wx-mobile .ios-work-scroll {
+  padding-left:calc(16px + env(safe-area-inset-left,0px));padding-right:calc(16px + env(safe-area-inset-right,0px));
+}
+.ios-work-scroll button {font:inherit;cursor:pointer;}
+.ios-work-status {
+  margin:2px 0 16px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  background:var(--ios-paper);border-radius:19px;overflow:hidden;padding:13px 0;
+  border:1px solid var(--ios-glass-edge);
+}
+.ios-work-metric {display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;min-width:0;min-height:50px;padding:0 13px;background:transparent;border:0;text-align:left;}
+.ios-work-metric + .ios-work-metric {border-left:1px solid var(--ios-separator);}
+.ios-work-metric > span {color:var(--ios-secondary);font-weight:550;font-size:12px;white-space:nowrap;}
+.ios-work-metric strong {font-size:26px;line-height:1.1;font-weight:700;letter-spacing:-.5px;color:var(--ios-label);font-variant-numeric:tabular-nums;}
+.ios-work-metric strong small {font-size:14px;font-weight:550;color:var(--ios-tertiary);margin-left:1px;}
+.ios-work-metric.has-alert strong {color:var(--ios-red);}
+.ios-work-section {margin:0 0 15px;}
+.ios-work-section-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 2px 6px;min-height:31px;}
+.ios-work-section-head h2 {font-size:19px;line-height:1.2;letter-spacing:-.3px;font-weight:700;margin:0;color:var(--ios-label);}
+.ios-work-section-head button,.ios-work-empty button {
+  min-height:36px;border:0;color:var(--ios-blue);background:transparent;padding:0 2px;white-space:nowrap;font-size:13px;font-weight:550;
+}
+.ios-work-recents {background:var(--ios-paper);border-radius:17px;overflow:hidden;}
+.ios-work-recent {width:100%;display:flex;align-items:center;gap:11px;padding:10px 12px;border:0;text-align:left;background:transparent;min-height:65px;color:var(--ios-label);}
+.ios-work-recent + .ios-work-recent {border-top:1px solid var(--ios-separator);}
+.ios-work-recent-avatar {display:flex;align-items:center;justify-content:center;flex:0 0 41px;width:41px;height:41px;border-radius:12px;overflow:hidden;background:var(--ios-fill);}
+.ios-work-recent-avatar .wx-group-avatar-grid {width:100%;height:100%;}
+.ios-work-logo {width:27px;height:27px;object-fit:contain;}
+.ios-work-recent-body {display:flex;flex-direction:column;flex:1;min-width:0;gap:3px;}
+.ios-work-recent-body strong {font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ios-work-recent-body > span {font-size:12px;color:var(--ios-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ios-work-recent-date {position:relative;white-space:nowrap;font-size:11px;color:var(--ios-tertiary);}
+.ios-work-chevron {margin-left:auto;color:var(--ios-tertiary);font-size:20px;font-weight:400;line-height:1;}
+.ios-work-empty {min-height:60px;background:var(--ios-paper);border-radius:16px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:14px;color:var(--ios-secondary);}
+.ios-work-ai-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;}
+.ios-work-ai-card {
+  min-width:0;min-height:82px;display:grid;grid-template-columns:34px minmax(0,1fr);grid-template-rows:auto auto;align-items:center;gap:5px 9px;
+  padding:10px 11px;text-align:left;border:1px solid var(--ios-glass-edge);border-radius:16px;
+  color:var(--ios-label);background:var(--ios-paper);box-shadow:0 1px 3px var(--ios-glass-shade);
+}
+.ios-work-ai-icon {display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:11px;background:var(--ios-fill);}
+.ios-work-ai-icon img,.ios-work-ai-icon svg {width:24px;height:24px;object-fit:contain;}
+.ios-work-ai-info {display:flex;flex-direction:column;gap:2px;min-width:0;}
+.ios-work-ai-info strong {font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ios-work-ai-info > span {font-size:11px;color:var(--ios-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ios-work-ai-foot {grid-column:1/-1;display:flex;align-items:center;gap:5px;font-size:11px;color:var(--ios-secondary);overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.ios-work-ai-foot i {width:6px;height:6px;flex-shrink:0;border-radius:50%;background:var(--ios-green);}
+.ios-work-ai-foot.limited {color:var(--ios-red);}
+.ios-work-ai-foot.limited i {background:var(--ios-red);}
+.ios-work-add-card {color:var(--ios-blue);}
+.ios-work-add-card .ios-work-ai-icon {background:var(--ios-blue-fill);}
+.ios-work-action-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+.ios-work-action {
+  min-width:0;display:flex;align-items:center;gap:8px;min-height:54px;padding:8px 9px;color:var(--ios-label);
+  border:0;border-radius:15px;background:var(--ios-paper);text-align:left;
+}
+.ios-work-action-icon {width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:9px;background:var(--ios-blue-fill);color:var(--ios-blue);}
+.ios-work-action-icon svg {width:18px;height:18px;}
+.ios-work-action > span:nth-child(2) {font-size:13px;font-weight:550;min-width:0;overflow-wrap:anywhere;}
+.ios-work-action .ios-work-chevron {font-size:18px;}
+.ios-work-more-toggle {display:flex;width:100%;min-height:48px;align-items:center;justify-content:space-between;padding:0 13px;color:var(--ios-secondary);border:1px solid var(--ios-separator);border-radius:15px;background:transparent;font-size:14px;font-weight:550;}
+.ios-work-more .ios-work-action-grid {margin-top:8px;}
+.ios-work-recent:active,.ios-work-ai-card:active,.ios-work-action:active,.ios-work-metric:active {background:var(--ios-fill);}
+@media (min-width:700px) and (orientation:landscape) {
+  .ios-work-status {margin-bottom:10px;}
+  .ios-work-ai-grid,.ios-work-action-grid {grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+@media (max-width:360px) {
+  .ios-work-metric {padding:0 10px;}
+  .ios-work-metric strong {font-size:23px;}
+  .ios-work-action {gap:5px;}
+}
+
+/* Account status filter: one tap to find the usable accounts or the ones
+   needing attention, without scrolling through every provider. */
+.ios-account-filter {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  margin:0 calc(16px + env(safe-area-inset-right,0px)) 9px calc(16px + env(safe-area-inset-left,0px));
+  flex-shrink:0;gap:3px;padding:3px;border-radius:999px;border:1px solid var(--ios-glass-edge);
+  background:var(--ios-glass-bg);box-shadow:inset 0 1px 1px var(--ios-glass-rim);
+}
+.ios-account-filter button {
+  min-height:38px;border:0;border-radius:999px;background:transparent;color:var(--ios-secondary);
+  font-size:14px;font-weight:550;white-space:nowrap;
+}
+.ios-account-filter button[aria-selected="true"] {
+  color:var(--ios-blue);font-weight:650;background:var(--ios-glass-lens);
+  box-shadow:inset 0 1px 1px var(--ios-glass-rim),0 1px 3px var(--ios-glass-shade);
+}

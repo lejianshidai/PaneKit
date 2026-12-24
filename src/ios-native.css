@@ -1,0 +1,423 @@
+/*
+ * iOS presentation layer. The platform is supplied by the Tauri bridge;
+ * no viewport-based OS guessing and no changes on Android/desktop.
+ * System-like semantic colors, grouped lists, comfortable touch targets,
+ * safe areas and a restrained four-tab information architecture.
+ */
+:root[data-platform="ios"] {
+  --ios-bg: #f2f2f7;
+  --ios-paper: #fff;
+  --ios-fill: #e9e9ee;
+  --ios-label: #161618;
+  --ios-secondary: #636369;
+  --ios-tertiary: #8a8a90;
+  --ios-separator: rgba(60, 60, 67, .17);
+  --ios-blue: var(--ios-user-accent, #0065d8);
+  --ios-blue-fill: var(--ios-user-accent-fill, rgba(0, 101, 216, .10));
+  --ios-bar: rgba(250, 250, 252, .96);
+  --ios-red: #d3242b;
+  --ios-green: #168446;
+  --ios-radius: 16px;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  color-scheme: light;
+}
+:root[data-platform="ios"][data-theme="dark"] {
+  --ios-bg: #000;
+  --ios-paper: #1c1c1e;
+  --ios-fill: #2c2c2e;
+  --ios-label: #f5f5f7;
+  --ios-secondary: #b3b3ba;
+  --ios-tertiary: #98989e;
+  --ios-separator: rgba(84,84,88,.7);
+  --ios-blue: var(--ios-user-accent, #64aaff);
+  --ios-blue-fill: var(--ios-user-accent-fill, rgba(100,170,255,.15));
+  --ios-bar: rgba(28,28,30,.96);
+  --ios-red: #ff6961;
+  --ios-green: #61d585;
+  color-scheme: dark;
+}
+:root[data-platform="ios"], :root[data-platform="ios"] body, :root[data-platform="ios"] #app {
+  background: var(--ios-bg);
+}
+:root[data-platform="ios"] .wx-mobile {
+  --text-main: var(--ios-label);
+  --text-sub: var(--ios-secondary);
+  --text-muted: var(--ios-tertiary);
+  --primary: var(--ios-blue);
+  --primary-soft: var(--ios-blue-fill);
+  --border: var(--ios-separator);
+  --list-bg: var(--ios-paper);
+  --stage-bg: var(--ios-bg);
+  --bg-soft: var(--ios-fill);
+  --card-hover: var(--ios-fill);
+  --glass-surface: var(--ios-paper);
+  --glass-surface-strong: var(--ios-paper);
+  --glass-border: var(--ios-separator);
+  --glass-inner-border: var(--ios-separator);
+  --glass-shadow: none;
+  --wx-mob-text: var(--ios-label);
+  --wx-mob-bg: var(--ios-bg);
+  --wx-mob-bar: var(--ios-bar);
+  --wx-mob-divider: var(--ios-separator);
+  --wx-mob-accent: var(--ios-blue);
+  --wx-mob-bubble-ai: var(--ios-paper);
+  --wx-mob-bubble-user: #0065d8;
+  --wx-mob-surface: var(--ios-paper);
+  --lg-mob-card-bg: var(--ios-paper);
+  --lg-mob-card-hover: var(--ios-fill);
+  --lg-mob-card-shadow: none;
+  background: var(--ios-bg);
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+:root[data-platform="ios"] .wx-mobile .lg-blobs-mobile { display: none; }
+:root[data-platform="ios"] .wx-mobile .wx-mob-header {
+  position: relative;
+  background: var(--ios-bg);
+  border: 0;
+  box-sizing: border-box;
+  height: auto;
+  min-height: 82px;
+  padding: 22px calc(18px + env(safe-area-inset-right, 0px)) 8px calc(18px + env(safe-area-inset-left, 0px));
+  align-items: flex-end;
+  gap: 6px;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-im-title {
+  margin: 0;
+  font-size: 34px;
+  line-height: 1.17;
+  letter-spacing: -.8px;
+  font-weight: 730;
+  min-width: 0;
+  color: var(--ios-label);
+}
+.ios-nav-eyebrow {
+  position: absolute;
+  top: 9px;
+  left: calc(20px + env(safe-area-inset-left, 0px));
+  font-size: 12px;
+  color: var(--ios-secondary);
+  font-weight: 650;
+  letter-spacing: .2px;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-im-header-actions {gap: 2px; flex: 0 0 auto;}
+:root[data-platform="ios"] .wx-mobile .mobile-plus-btn,
+:root[data-platform="ios"] .wx-mobile .mobile-sort-btn,
+:root[data-platform="ios"] .wx-mobile .ios-text-btn {
+  display: inline-flex; align-items:center; justify-content:center;
+  height: 44px; min-width: 44px;
+  border: 0; box-shadow: none; border-radius: 12px; background: transparent;
+  font-size: 15px; color: var(--ios-blue); font-weight: 550;
+  padding: 0 7px; white-space: nowrap; backdrop-filter: none;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-plus-btn svg { width: 23px; height: 23px; }
+:root[data-platform="ios"] .wx-mobile .mobile-sort-btn.active { background: var(--ios-blue-fill); }
+:root[data-platform="ios"] .wx-mobile .mobile-sort-btn span { font-size: 12px; }
+:root[data-platform="ios"] .wx-mobile .wx-mob-search-bar {
+  height: 44px; margin: 4px calc(16px + env(safe-area-inset-right, 0px)) 11px calc(16px + env(safe-area-inset-left, 0px));
+  border: none; border-radius: 12px; background: var(--ios-fill); box-shadow: none;
+  padding: 0 11px;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-search-input {font-size: 17px; color: var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .mobile-search-input::placeholder {color: var(--ios-secondary);opacity: 1;}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile {
+  margin: 0 calc(16px + env(safe-area-inset-right, 0px)) 11px calc(16px + env(safe-area-inset-left, 0px));
+  border: none; background: none; box-shadow: none; backdrop-filter: none;
+  padding: 0 0 2px; gap: 6px;
+}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .lg-lens,
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .lg-lens-tail {display:none;}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill {
+  min-height: 36px; padding: 0 12px; border-radius: 11px; font-size: 14px; font-weight: 550;
+  color: var(--ios-secondary); background: var(--ios-paper);
+}
+:root[data-platform="ios"] .wx-mobile .wx-chat-filter-bar.is-mobile .wx-chat-filter-pill.active {
+  background: var(--ios-blue-fill) !important; color: var(--ios-blue); font-weight: 650;
+}
+:root[data-platform="ios"] .wx-mobile .mobile-im-scroll {
+  padding-bottom: 20px; overscroll-behavior-y: contain;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-list {
+  padding: 0; margin: 0 calc(16px + env(safe-area-inset-right, 0px)) 10px calc(16px + env(safe-area-inset-left, 0px));
+  border-radius: var(--ios-radius); gap: 0; background: var(--ios-paper); overflow: clip;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row {
+  position: relative; min-height: 76px; border-radius: 0; background: transparent;
+  box-shadow: none; border: 0; gap: 12px; padding: 13px 13px; align-items: center;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row + .wx-mob-chat-row::after {
+  display: block; content:""; position: absolute; left: 74px; right: 0; top: 0;
+  height: 1px; background: var(--ios-separator); pointer-events: none;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row:active {background:var(--ios-fill);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row.pinned {background: var(--ios-blue-fill);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row.active {background: var(--ios-blue-fill);border:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-avatar {width:48px;height:48px;border-radius:13px;flex-shrink:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-body {flex:1; min-width:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-top {gap:5px;min-width:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-name {font-size:17px;line-height:1.26;letter-spacing:-.25px;font-weight:620;min-width:0;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-preview {font-size:14px;line-height:1.35;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-preview.warn,
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-preview.limited {color:var(--ios-red);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-chat-time {font-size:12px;color:var(--ios-tertiary);white-space:nowrap;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-brand-tag {font-size:10px;border:0;background:var(--ios-fill);color:var(--ios-secondary);max-width:76px;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-quota-strip {margin-top:5px;font-size:11px;}
+/* In normal browsing the conversation, not its admin controls, is the tap target. */
+:root[data-platform="ios"] .wx-mobile:not(.ios-list-editing) .wx-mob-chat-row .wx-pin-btn,
+:root[data-platform="ios"] .wx-mobile:not(.ios-list-editing) .wx-mob-chat-row .wx-mob-del-btn,
+:root[data-platform="ios"] .wx-mobile:not(.ios-list-editing) .wx-mob-chat-row .mob-drag-handle {display:none;}
+:root[data-platform="ios"] .wx-mobile:not(.ios-list-editing) .wx-mob-chat-row.pinned .wx-chat-name::before {content:"▴ ";color:var(--ios-blue);font-size:12px;}
+:root[data-platform="ios"] .wx-mobile.ios-list-editing .wx-mob-chat-row .wx-pin-btn,
+:root[data-platform="ios"] .wx-mobile.ios-list-editing .wx-mob-chat-row .wx-mob-del-btn,
+:root[data-platform="ios"] .wx-mobile.ios-list-editing .wx-mob-chat-row .mob-drag-handle {min-width:44px;min-height:44px;opacity:1;color:var(--ios-blue);}
+:root[data-platform="ios"] .wx-mobile.ios-list-editing .wx-mob-chat-row .wx-mob-del-btn {color:var(--ios-red);}
+:root[data-platform="ios"] .wx-mobile .empty-list {
+  padding: 32px 20px; min-height: 220px; max-width: 460px; margin: 24px auto;
+  color: var(--ios-secondary); text-align: center;
+}
+:root[data-platform="ios"] .wx-mobile .empty-list .empty-icon-circle {background:var(--ios-fill); border:0;color:var(--ios-blue);}
+:root[data-platform="ios"] .wx-mobile .empty-list .btn {min-height:44px;border-radius:12px;}
+/* Accounts: grouped providers and usage, with inline counts. */
+.ios-account-overview {
+  margin: 4px 16px 16px; display:grid; grid-template-columns:1fr 1fr;
+  background: var(--ios-paper); border-radius:var(--ios-radius); padding:14px 16px 0; gap:8px;
+}
+.ios-overview-stat {display:flex; flex-direction:column;gap:3px;}
+.ios-overview-stat strong {font-size:29px;line-height:1.14;letter-spacing:-.9px;font-variant-numeric:tabular-nums;color:var(--ios-label);}
+.ios-overview-stat span {font-size:13px;color:var(--ios-secondary);}
+.ios-overview-action {grid-column:1/-1; display:flex;align-items:center;gap:9px;min-height:48px;
+  border:0;border-top:1px solid var(--ios-separator);background:transparent;color:var(--ios-blue);font-size:15px;padding:6px 0;text-align:left;}
+.ios-overview-action > span:nth-child(2) {flex:1;}
+.ios-overview-action small {margin-left:7px;color:var(--ios-red);font-weight:650;}
+:root[data-platform="ios"] .wx-mobile .qq-group-list {padding:0 16px 12px;gap:14px;}
+:root[data-platform="ios"] .wx-mobile .qq-section {border:0;box-shadow:none;background:var(--ios-paper);border-radius:var(--ios-radius);}
+:root[data-platform="ios"] .wx-mobile .qq-section-head {min-height:54px;padding:6px 10px 6px 12px;gap:8px;color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .qq-section-title {font-size:16px;font-weight:650;min-width:0;}
+:root[data-platform="ios"] .wx-mobile .qq-section-count {font-size:13px;color:var(--ios-secondary);border:0;background:transparent;}
+:root[data-platform="ios"] .wx-mobile .qq-chevron {color:var(--ios-tertiary);}
+:root[data-platform="ios"] .wx-mobile .qq-head-add-btn,
+:root[data-platform="ios"] .wx-mobile .qq-head-manage-btn {min-width:44px;min-height:44px;background:transparent;border:0;color:var(--ios-blue);}
+:root[data-platform="ios"] .wx-mobile .qq-section .account-row,
+:root[data-platform="ios"] .wx-mobile .qq-section .qq-group-item,
+:root[data-platform="ios"] .wx-mobile .qq-section .qq-ext-item {
+  padding:10px 12px;min-height:60px;border:0;border-top:1px solid var(--ios-separator);border-radius:0;background:transparent;
+}
+:root[data-platform="ios"] .wx-mobile .qq-section .account-row.active {background:var(--ios-blue-fill);}
+:root[data-platform="ios"] .wx-mobile .qq-section .account-alias {font-size:15px;}
+:root[data-platform="ios"] .wx-mobile .qq-section .row-ops {gap:2px;flex-wrap:wrap;justify-content:end;}
+:root[data-platform="ios"] .wx-mobile .qq-section .row-ops .action-icon-btn {min-width:36px;min-height:44px;}
+:root[data-platform="ios"] .wx-mobile .qq-section .qq-empty-hint {font-size:14px;padding:12px 16px;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .qq-section .reorder-btn {min-width:28px;min-height:22px;}
+/* Settings and toolbox: inset grouped cells, section labels, accessible row height. */
+:root[data-platform="ios"] .wx-mobile .me-scroll-content {padding:6px 16px 20px;gap:8px;}
+:root[data-platform="ios"] .wx-mobile .me-profile-card,
+:root[data-platform="ios"] .wx-mobile .me-section {border:0;border-radius:var(--ios-radius);box-shadow:none;background:var(--ios-paper);}
+:root[data-platform="ios"] .wx-mobile .me-profile-card {min-height:86px;padding:16px;gap:13px;}
+:root[data-platform="ios"] .wx-mobile .me-profile-logo,
+:root[data-platform="ios"] .wx-mobile .me-profile-avatar {width:52px;height:52px;border-radius:15px;}
+:root[data-platform="ios"] .wx-mobile .me-profile-name {font-size:18px;line-height:1.35;font-weight:650;}
+:root[data-platform="ios"] .wx-mobile .me-profile-sub {font-size:13px;color:var(--ios-secondary);line-height:1.4;}
+:root[data-platform="ios"] .wx-mobile .me-section-title {padding:13px 2px 1px;font-size:13px;font-weight:620;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .me-cell {min-height:58px;padding:11px 13px;gap:12px;position:relative;border:0;}
+:root[data-platform="ios"] .wx-mobile .me-cell + .me-cell::after {left:59px;background:var(--ios-separator);}
+:root[data-platform="ios"] .wx-mobile .me-cell-icon {width:33px;height:33px;background:var(--ios-blue-fill);color:var(--ios-blue);border-radius:9px;}
+:root[data-platform="ios"] .wx-mobile .me-cell-label {font-size:16px;line-height:1.3;font-weight:550;}
+:root[data-platform="ios"] .wx-mobile .me-cell-sub {font-size:12px;line-height:1.4;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .me-cell-val {color:var(--ios-secondary);font-size:14px;max-width:31%;}
+:root[data-platform="ios"] .wx-mobile .me-cell-arrow {color:var(--ios-tertiary);font-size:24px;font-weight:350;}
+/* Tab bar stays in flow; no accidental covered rows, no duplicate safe-area. */
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav {
+  position:relative;inset:auto;padding:4px calc(12px + env(safe-area-inset-right,0px)) calc(5px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));
+  z-index:20;border-radius:0;box-shadow:none;background:var(--ios-bar);border-top:1px solid var(--ios-separator);
+  gap:4px;flex-shrink:0;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+}
+:root[data-platform="ios"] .wx-mobile .mobile-nav-item {min-height:50px;gap:3px;padding:4px 2px;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .mobile-nav-item.active {color:var(--ios-blue);}
+:root[data-platform="ios"] .wx-mobile .mobile-nav-icon {height:25px;}
+:root[data-platform="ios"] .wx-mobile .mobile-nav-icon > svg {width:25px;height:25px;}
+:root[data-platform="ios"] .wx-mobile .mobile-nav-label {font-size:11px;font-weight:550;}
+:root[data-platform="ios"].ios-kb-open .wx-mobile .mobile-bottom-nav {display:none;}
+/* Conversations: header actions never squeeze text offscreen, composer stays reachable. */
+:root[data-platform="ios"] .wx-mobile .direct-fullscreen-overlay,
+:root[data-platform="ios"] .wx-mobile .direct-fullscreen-overlay .cue-direct-modal {background:var(--ios-bg);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-header,
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-header {
+  background:var(--ios-bar);border-bottom:1px solid var(--ios-separator);box-shadow:none;gap:4px;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-header {flex-wrap:wrap;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-direct-ident {flex:1 1 100%;min-height:44px;}
+:root[data-platform="ios"] .wx-mobile .cue-direct-title-col {min-width:0;flex:1;}
+:root[data-platform="ios"] .wx-mobile .cue-direct-title-row {min-width:0;flex-wrap:wrap;}
+:root[data-platform="ios"] .wx-mobile .cue-direct-name {font-size:18px;line-height:1.35;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops {flex:1 1 100%;gap:5px;overflow:visible;flex-wrap:wrap;justify-content:flex-end;}
+:root[data-platform="ios"] .wx-mobile .wx-hdr-btn,
+:root[data-platform="ios"] .wx-mobile .mobile-chat-back-btn {min-height:44px;min-width:44px;border:0;background:transparent;color:var(--ios-blue);border-radius:11px;}
+:root[data-platform="ios"] .wx-mobile .wx-hdr-btn.active {background:var(--ios-blue-fill);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-title {font-size:18px;color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-tools-drawer {max-height:35dvh;overflow-y:auto;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-group-ops .btn {min-height:40px;height:auto;border-radius:10px;}
+:root[data-platform="ios"] .wx-mobile .group-msg.assistant .group-bubble {background:var(--ios-paper);border:0;box-shadow:none;border-radius:17px;color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .group-msg.user .group-bubble {background:#0065d8;border:0;box-shadow:none;border-radius:17px;color:#fff;}
+:root[data-platform="ios"] .wx-mobile .group-bubble {font-size:16px;line-height:1.5;}
+:root[data-platform="ios"] .wx-mobile .group-composer,
+:root[data-platform="ios"] .wx-mobile .direct-fullscreen-overlay .group-composer {
+  margin:0;border-radius:0;padding:8px calc(12px + env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));
+  border:0;border-top:1px solid var(--ios-separator);box-shadow:none;background:var(--ios-bar);
+}
+:root[data-platform="ios"] .wx-mobile .group-input-row {gap:4px;flex-wrap:wrap;align-items:center;}
+:root[data-platform="ios"] .wx-mobile .composer-input-box {flex:1 0 44%;min-width:0;border:1px solid var(--ios-separator);border-radius:20px;background:var(--ios-paper);}
+:root[data-platform="ios"] .wx-mobile .group-chat-input {font-size:16px;min-height:44px;line-height:1.45;}
+:root[data-platform="ios"] .wx-mobile .direct-attach-btn {width:36px;min-width:36px;min-height:44px; padding:0;color:var(--ios-blue);background:transparent;border:0;}
+:root[data-platform="ios"] .wx-mobile .group-send-btn {min-height:44px;min-width:44px;border-radius:22px;font-size:14px;background:#0065d8;color:#fff;}
+:root[data-platform="ios"] .wx-mobile .group-composer-hint {font-size:12px;color:var(--ios-secondary);}
+:root[data-platform="ios"].ios-kb-open .wx-mobile .group-composer,
+:root[data-platform="ios"].ios-kb-open .wx-mobile .direct-fullscreen-overlay .group-composer {padding-bottom:8px;}
+/* Sheets and settings forms */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) {background:rgba(0,0,0,.32);}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card {
+  max-height:min(91dvh,calc(100dvh - env(safe-area-inset-top,0px) - 12px));border:0;
+  border-radius:24px 24px 0 0;box-shadow:0 -8px 28px #0002;background:var(--ios-paper);overflow-x:hidden;
+}
+:root[data-platform="ios"] .wx-mobile .modal-title {font-size:20px;font-weight:680;letter-spacing:-.2px;}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) textarea,
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) select {font-size:16px;}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .btn {min-height:44px;border-radius:12px;font-size:14px;white-space:normal;}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-input {min-height:44px;border-radius:10px;background:var(--ios-fill);border-color:var(--ios-separator);}
+:root[data-platform="ios"] .wx-mobile .mobile-quick-menu {max-height:min(70dvh,480px);overflow:auto;background:var(--ios-paper);border:1px solid var(--ios-separator);box-shadow:0 8px 24px #0002;border-radius:16px;}
+:root[data-platform="ios"] .wx-mobile .mobile-quick-item {min-height:48px;font-size:15px;}
+:root[data-platform="ios"] .wx-mobile button:focus-visible,
+:root[data-platform="ios"] .wx-mobile input:focus-visible {outline:2px solid var(--ios-blue);outline-offset:2px;}
+@media (max-width: 360px) {
+  :root[data-platform="ios"] .wx-mobile .mobile-im-title {font-size:30px;}
+  :root[data-platform="ios"] .wx-mobile .mobile-sort-btn span {display:none;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-chat-row .wx-brand-tag {max-width:62px;}
+  :root[data-platform="ios"] .wx-mobile .group-input-row .composer-input-box {flex-basis:40%;}
+}
+@media (orientation:landscape) and (max-height:500px) {
+  :root[data-platform="ios"] .wx-mobile .wx-mob-header {min-height:48px;padding-top:4px;}
+  :root[data-platform="ios"] .wx-mobile .ios-nav-eyebrow {display:none;}
+  :root[data-platform="ios"] .wx-mobile .mobile-im-title {font-size:24px;}
+  :root[data-platform="ios"] .wx-mobile .mobile-nav-item {min-height:44px;}
+  :root[data-platform="ios"] .wx-mobile .mobile-nav-icon > svg {width:20px;height:20px;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-chat-header {flex-wrap:nowrap;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-direct-ident {flex:1;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops {flex:0 1 auto;}
+}
+@media (prefers-reduced-motion:reduce) {
+  :root[data-platform="ios"] .wx-mobile *, :root[data-platform="ios"] .wx-mobile *::before, :root[data-platform="ios"] .wx-mobile *::after {animation-duration:0.01ms!important;transition-duration:0.01ms!important;}
+}
+
+/* The original shell already consumes horizontal safe-area insets. Own them
+   inside the individual bars instead, so landscape does not apply them twice. */
+:root[data-platform="ios"] .wx-mobile {padding-left:0;padding-right:0;}
+:root[data-platform="ios"] .wx-mobile .mobile-im-title {color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .lg-lens,
+:root[data-platform="ios"] .wx-mobile .mobile-bottom-nav .lg-lens-tail {display:none;}
+:root[data-platform="ios"][data-theme="dark"],
+:root[data-platform="ios"][data-theme="dark"] body,
+:root[data-platform="ios"][data-theme="dark"] #app {background:var(--ios-bg);}
+@media (orientation:landscape) {
+  :root[data-platform="ios"] .wx-mobile .qq-group-list,
+  :root[data-platform="ios"] .wx-mobile .me-scroll-content {padding-left:calc(16px + env(safe-area-inset-left,0px));padding-right:calc(16px + env(safe-area-inset-right,0px));}
+}
+
+/* Account admin actions are available in Edit; ordinary account rows focus on
+   login state, remaining balance and the account name. */
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"]:not(.ios-list-editing) .qq-section .row-ops,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"]:not(.ios-list-editing) .qq-section .section-reorder-stack,
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"]:not(.ios-list-editing) .qq-section [data-delete-custom-provider] {display:none;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"]:not(.ios-list-editing) .qq-section .account-header {gap:12px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .qq-section .account-alias {font-size:16px;}
+:root[data-platform="ios"] .wx-mobile[data-mobile-screen="contacts"] .qq-section .avatar {width:44px;height:44px;border-radius:12px;}
+:root[data-platform="ios"] .wx-mobile .modal-close-x {min-width:44px;min-height:44px;border:0;background:var(--ios-fill);}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card,
+:root[data-platform="ios"] .wx-mobile .sync-modal-card {--bg-soft:var(--ios-fill);}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-mobile-head {padding-bottom:4px;}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .setting-row {min-height:52px;}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .setting-select {max-width:100%;min-height:44px;}
+
+/* The original direct header uses a vertical flex axis. Explicitly select row
+   wrap so the action buttons are visible on a second line instead of zero height. */
+:root[data-platform="ios"] .wx-mobile .wx-mob-chat-header {
+  flex-direction:row;align-items:center;flex-wrap:wrap;flex-shrink:0;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-direct-ident {flex:1 0 100%;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops {
+  flex:1 0 100%;width:100%;min-height:44px;justify-content:flex-start;gap:4px;
+}
+:root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops .wx-hdr-btn {padding:0 10px;}
+:root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops .wx-hdr-btn.icon-only {padding:0;min-width:44px;}
+/* Chat input occupies a full main row. Other actions are retained on a compact
+   supplemental toolbar rather than leaving a four-character writing area. */
+:root[data-platform="ios"] .wx-mobile .group-input-row {
+  display:grid;grid-template-columns:repeat(3,44px) minmax(0,1fr) 58px;gap:3px;
+}
+:root[data-platform="ios"] .wx-mobile .group-input-row .direct-attach-btn {grid-row:2;min-width:44px;width:44px;}
+:root[data-platform="ios"] .wx-mobile .group-input-row > .composer-input-box {grid-row:1;grid-column:1/5;min-width:0;width:100%;}
+:root[data-platform="ios"] .wx-mobile .group-input-row > .group-send-btn {grid-row:1;grid-column:5;min-width:48px;}
+:root[data-platform="ios"] .wx-mobile .group-input-row > #direct-attach-btn,
+:root[data-platform="ios"] .wx-mobile .group-input-row > #group-attach-btn {grid-column:1;}
+:root[data-platform="ios"] .wx-mobile .group-input-row > #direct-template-btn,
+:root[data-platform="ios"] .wx-mobile .group-input-row > #group-template-btn {grid-column:2;}
+:root[data-platform="ios"] .wx-mobile .group-input-row > #direct-note-btn,
+:root[data-platform="ios"] .wx-mobile .group-input-row > #group-note-btn {grid-column:3;}
+/* Usage dashboard: the desktop table is transformed into readable account
+   cards on phone, preserving all cell values and original buttons. */
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card {background:var(--ios-bg)!important;}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-grid {gap:10px;}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-card {
+  background:var(--ios-paper);border:0;border-radius:14px;padding:14px;
+}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-label {font-size:13px;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-val {font-size:28px;color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-card.ok .dash-kpi-val {color:var(--ios-green);}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-card.danger .dash-kpi-val {color:var(--ios-red);}
+:root[data-platform="ios"] .wx-mobile .dash-alerts-box {
+  border-radius:14px;border:0;background:var(--ios-paper);padding:14px;
+}
+:root[data-platform="ios"] .wx-mobile .dash-alerts-list {max-height:180px;}
+:root[data-platform="ios"] .wx-mobile .dash-alert-item + .dash-alert-item {border-top:1px solid var(--ios-separator);padding-top:9px;}
+:root[data-platform="ios"] .wx-mobile .dash-alert-info {flex-wrap:wrap;font-size:13px;}
+:root[data-platform="ios"] .wx-mobile .dash-alert-alias {color:var(--ios-label);}
+:root[data-platform="ios"] .wx-mobile .dash-alert-msg {color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .dash-filter-group {gap:5px;}
+:root[data-platform="ios"] .wx-mobile .dash-filter-group .wx-tool-chip {min-height:36px;border:0;border-radius:10px;color:var(--ios-secondary);background:var(--ios-paper);}
+:root[data-platform="ios"] .wx-mobile .dash-filter-group .wx-tool-chip.active {color:var(--ios-blue);background:var(--ios-blue-fill);}
+:root[data-platform="ios"] .wx-mobile .dash-table-wrap {border:0;border-radius:0;max-height:none;min-height:0;overflow:visible;flex-shrink:0;}
+:root[data-platform="ios"] .wx-mobile .dash-table,
+:root[data-platform="ios"] .wx-mobile .dash-table tbody {display:block;width:100%;}
+:root[data-platform="ios"] .wx-mobile .dash-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+:root[data-platform="ios"] .wx-mobile .dash-table tr {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;border-radius:14px;
+  margin-bottom:10px;padding:12px;background:var(--ios-paper);font-size:14px;
+}
+:root[data-platform="ios"] .wx-mobile .dash-table td {display:block;padding:0;border:0;min-width:0;}
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-field="account"] {font-weight:650;}
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-field="account"] .dash-acc-cell {flex-wrap:wrap;}
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-field="quota"],
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-field="cookie"] {display:flex;flex-direction:column;gap:4px;font-size:14px;}
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-label]::before {content:attr(data-ios-label);font-size:12px;color:var(--ios-secondary);}
+:root[data-platform="ios"] .wx-mobile .dash-table td[data-ios-field="actions"] {grid-column:1/-1;border-top:1px solid var(--ios-separator);padding-top:6px;}
+:root[data-platform="ios"] .wx-mobile .dash-table .dash-ops-cell {justify-content:flex-end;}
+:root[data-platform="ios"] .wx-mobile .dash-table .dash-ops-cell .mini-btn {min-height:44px;min-width:58px;font-size:14px;}
+@media (orientation:landscape) and (max-height:500px) {
+  :root[data-platform="ios"] .wx-mobile .wx-mob-chat-header {flex-wrap:nowrap;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-direct-ident {flex:1 1 0;}
+  :root[data-platform="ios"] .wx-mobile .wx-mob-hdr-ops {flex:0 1 auto;width:auto;}
+  :root[data-platform="ios"] .wx-mobile .group-input-row {display:flex;flex-wrap:nowrap;}
+  :root[data-platform="ios"] .wx-mobile .group-input-row .composer-input-box {flex:1;}
+}
+:root[data-platform="ios"] .wx-mobile .ios-dashboard-top {
+  display:flex;align-items:center;justify-content:space-between;width:100%;gap:8px;
+}
+:root[data-platform="ios"] .wx-mobile .ios-dashboard-top .modal-title {
+  margin:0;font-size:19px;line-height:1.25;
+}
+:root[data-platform="ios"] .wx-mobile .dashboard-modal-card > * {flex-shrink:0;}
+:root[data-platform="ios"] .wx-mobile .dash-table-wrap {flex:0 0 auto;}
+:root[data-platform="ios"] .wx-mobile .dash-kpi-card.warn .dash-kpi-val {color:#b66c04;}
+:root[data-platform="ios"][data-theme="dark"] .wx-mobile .dash-kpi-card.warn .dash-kpi-val {color:#ffb340;}
+:root[data-platform="ios"][data-density="compact"] .wx-mobile .wx-mob-chat-row {padding-top:9px;padding-bottom:9px;min-height:66px;}
+:root[data-platform="ios"][data-density="compact"] .wx-mobile .me-cell {padding-top:8px;padding-bottom:8px;min-height:53px;}
+:root[data-platform="ios"][data-reduce-motion="true"] .wx-mobile * {animation-duration:.01ms!important;transition-duration:.01ms!important;}
