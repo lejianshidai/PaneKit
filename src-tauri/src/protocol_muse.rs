@@ -496,8 +496,15 @@ fn map_muse_subscription_value(node: &Value) -> Option<(Option<String>, Option<u
     .or_else(|| s.get("topup_total"))
     .and_then(|v| v.as_f64());
 
+  // The subscription response returns the absolute top-up balance alongside
+  // total. Only normalize clearly token-scale values; keep the service label
+  // if the units are ambiguous rather than guessing an absolute amount.
+  let absolute_remaining = topup_bal.filter(|b| b.is_finite() && *b >= 0.0
+    && (*b >= 1_000_000.0 || topup_tot.is_some_and(|t| t.is_finite() && t >= 1_000_000.0 && *b <= t)))
+    .map(|b| if b > 0.0 && b < 100_000.0 { "剩余 <0.001 亿".to_string() }
+      else { format!("剩余 {:.3} 亿", b / 100_000_000.0) });
   let (extra_label, extra_value, extra_subtext, extra_used_percent) =
-    if topup_val.is_some() || topup_tot.is_some_and(|t| t > 0.0) {
+    if absolute_remaining.is_some() || topup_val.is_some() || topup_tot.is_some_and(|t| t > 0.0) {
       let label = s
         .get("topupRowLabel")
         .or_else(|| s.get("topup_row_label"))
@@ -510,7 +517,7 @@ fn map_muse_subscription_value(node: &Value) -> Option<(Option<String>, Option<u
         .filter(|t| *t > 0.0)
         .zip(topup_bal)
         .map(|(t, b)| (((t - b) / t) * 100.0).round().clamp(0.0, 100.0) as u8);
-      let val = topup_val.or_else(|| used_pct.map(|p| format!("已使用 {p}%")));
+      let val = absolute_remaining.or(topup_val).or_else(|| used_pct.map(|p| format!("已使用 {p}%")));
       (Some(label), val, Some("从不过期".to_string()), used_pct)
     } else {
       (None, None, None, None)
@@ -10776,6 +10783,11 @@ mod tests {
     assert_eq!(detail.extra_label.as_deref(), Some("额外的使用额度"));
     assert_eq!(detail.extra_value.as_deref(), Some("已使用 70%"));
     assert_eq!(detail.extra_used_percent, Some(70));
+    let real_scale = rsc.replace("\"topupBalance\":30", "\"topupBalance\":425000000")
+      .replace("\"topupTotal\":100", "\"topupTotal\":1000000000");
+    let (_, _, absolute) = parse_muse_subscription_response(&real_scale).expect("token scale");
+    assert_eq!(absolute.extra_value.as_deref(), Some("剩余 4.250 亿"));
+    assert_eq!(absolute.extra_used_percent, Some(58));
     assert_eq!(
       extract_muse_sub_action_id_from_script("createServerReference)(\"40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63\",\"x\",\"fetchSubscriptionAction\")").as_deref(),
       Some("40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63")

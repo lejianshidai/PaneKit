@@ -1441,6 +1441,14 @@ async fn trigger_quota_sync(
 }
 
 #[tauri::command]
+async fn refresh_dashboard_quotas(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+) -> Result<serde_json::Value, String> {
+  mgr.refresh_dashboard_quotas(&app).await
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn test_account_proxy(
   app: AppHandle,
@@ -4465,6 +4473,7 @@ pub fn run() {
       resolve_uuid_conflict,
       dismiss_notice,
       trigger_quota_sync,
+      refresh_dashboard_quotas,
       update_app_settings,
       translate_text,
       test_reply_notification,

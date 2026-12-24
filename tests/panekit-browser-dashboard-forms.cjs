@@ -4,7 +4,7 @@ const root=path.resolve(__dirname,'../dist');
 const state={platform:'ios',stateVersion:1,providers:[{id:'muse',name:'Muse',shortName:'Muse',enabled:true,statusText:'',entryUrl:'https://muse.ai/',homepageUrl:'https://muse.ai/',callbackOrigins:[],verifiedMethods:[]}],accounts:[],selectedProviderId:'muse',activeAccount:null,switchingAccount:null,warmAccounts:[],lastCommitted:null,pendingCleanup:[],conflicts:[],notice:null,modalActive:false,settings:{minimizeToTray:false,globalShortcut:'',autoApprove:false,isolateSameProxyKeepAlive:false,silentSyncIntervalMins:15,translationEngine:'free',translationTargetLang:'en',translationSecondaryLang:'en',replyNotificationEnabled:true,replySoundEnabled:true},globalShortcutActive:false,globalShortcutError:null,groupChats:[],activeGroupId:null,externalAgents:[],proxyPools:[],accountErrors:[],customProviders:[],promptTemplates:[],notes:[]};
 state.providers.push({id:'hark',name:'Hark',shortName:'Hark',enabled:true,statusText:'',entryUrl:'https://hark.example/',homepageUrl:'https://hark.example/',callbackOrigins:[],verifiedMethods:[]},{id:'cue',name:'Cue',shortName:'Cue',enabled:true,statusText:'',entryUrl:'https://cue.example/',homepageUrl:'https://cue.example/',callbackOrigins:[],verifiedMethods:[]});
 const acct=(id,provider,alias,rest={})=>({providerId:provider,uuid:id,alias,createdAtMs:100,autoAlias:false,proxyUrl:null,timezone:null,avatarUrl:null,quotaText:null,quotaPercent:null,quotaDetail:null,authState:'authenticated',cookieExpiresAtMs:null,cookieSessionOnly:false,...rest});
-state.accounts=[acct('a','hark','Example Hark',{quotaPercent:100,quotaText:'已使用 0%'}),acct('b','muse','an-extremely-long-fake-email-address@example.com',{quotaPercent:88,quotaText:'已使用 12%',quotaDetail:{planLabel:'每日额度',planValue:'12%',planSubtext:'明天 08:00 重置',planUsedPercent:12,extraLabel:null,extraValue:null,extraSubtext:null,extraUsedPercent:null}}),acct('c','muse','Second Muse',{quotaPercent:null}),acct('d','cue','Expired test',{authState:'logged_out'}),acct('e','muse','Quota warning',{quotaPercent:3,cookieExpiresAtMs:Date.now()+10*60000})];
+state.accounts=[acct('a','hark','Example Hark',{quotaPercent:100,quotaText:'已使用 0%'}),acct('b','muse','an-extremely-long-fake-email-address@example.com',{quotaPercent:88,quotaText:'已使用 12%',quotaDetail:{planLabel:'每日额度',planValue:'12%',planSubtext:'明天 08:00 重置',planUsedPercent:12,extraLabel:'额外的使用额度',extraValue:'剩余 4.250 亿',extraSubtext:'从不过期',extraUsedPercent:58}}),acct('c','muse','Second Muse',{quotaPercent:null}),acct('d','cue','Expired test',{authState:'logged_out'}),acct('e','muse','Quota warning',{quotaPercent:3,cookieExpiresAtMs:Date.now()+10*60000})];
 state.activeAccount={providerId:'hark',uuid:'a'};
 state.selectedProviderId='hark';
 (async()=>{
@@ -18,6 +18,7 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
    localStorage.setItem('maam_language',lang);
    let n=0;const callbacks=new Map();
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{windowLabel:'main',label:'main'}},transformCallback:f=>{callbacks.set(++n,f);return n},unregisterCallback:n=>callbacks.delete(n),convertFileSrc:p=>p,invoke:async(cmd,args)=>{
+    if(cmd==='refresh_dashboard_quotas'){await new Promise(r=>setTimeout(r,500));state.accounts.find(a=>a.uuid==='b').quotaDetail.extraValue='剩余 3.5 亿';state.stateVersion++;return {snapshot:state,refreshed:[{providerId:'muse',uuid:'b'}],failed:[{providerId:'muse',uuid:'c'}],cuePending:0};}
     if(cmd==='get_manager_state'||cmd==='trigger_quota_sync'||cmd==='switch_account')return state;
     if(cmd==='plugin:event|listen')return ++n;
     if(/get_.*(version|language)/.test(cmd))return '2.8.1';
@@ -61,7 +62,15 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  const more=page.locator('.pk-quota-more summary').first();await more.click();
  assert(await page.locator('.pk-quota-more[open] [data-remove-uuid]').first().isVisible());
  await more.click();
- await page.locator('#dash-refresh-all-btn').click();assert.equal(await page.locator('.pk-quota-card').count(),5);
+ assert((await page.locator('.pk-quota-dashboard').innerText()).includes('4.25'));
+ await page.locator('#dash-refresh-all-btn').click();assert(await page.locator('#dash-refresh-all-btn').isDisabled());
+ await page.waitForFunction(()=>!document.querySelector('#dash-refresh-all-btn').disabled);
+ assert.equal(await page.locator('.pk-quota-card').count(),5);
+ const card=page.locator('.pk-quota-card').filter({has:page.locator('.pk-quota-footer .pk-quota-switch[data-dash-switch-uuid="c"]')});
+ assert((await card.innerText()).includes(lang==='en'?'Refresh failed':'本次查询失败'));
+ assert((await page.locator('.pk-quota-dashboard').innerText()).includes('3.5'));
+ assert((await page.locator('.pk-quota-dashboard').innerText()).includes(lang==='en'?'1 succeeded, 1 failed':'1 个成功，1 个失败'));
+
  if(width===393&&lang==='zh-CN'&&theme==='light')await page.screenshot({path:'/tmp/pk-dashboard-new.png'});
  await dragHandle();await page.locator('.pk-quota-dashboard').waitFor({state:'detached',timeout:3000});
  await page.locator('#manage-external-agents-btn').click();await page.locator('.pk-ext-agents-card').waitFor();

@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const mod={exports:{}};vm.runInNewContext(ts.transpileModule(read('src/panekit-muse-quota.ts'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2021}}).outputText,{exports:mod.exports,module:mod});
+const fn=mod.exports.museRemainingYi;
+for(const [value,expected] of [['剩余 4.250 亿','4.25'],['剩余 <0.001 亿','<0.001'],['0B remaining','0'],['1.8 billion left','18'],['300M remaining','3'],['已使用 70%',null],['2.5B',null],['unknown',null],['2B used',null]])assert.equal(fn(value),expected,value);
+const rust=read('src-tauri/src/session_manager/direct_chat.rs');
+assert.match(rust,/refresh_dashboard_quotas[\s\S]*?buffer_unordered\(3\)\.collect::<Vec<_>>\(\)\.await/);
+assert.match(rust,/Ok\(Some\(_\)\)/);
+assert.match(read('src-tauri/src/lib.rs'),/refresh_dashboard_quotas,/);
+assert.match(read('src-tauri/src/protocol_muse.rs'),/b \/ 100_000_000\.0/);
+const swift=read('src-tauri/plugins/account-session/ios/Sources/AccountWebViewController.swift');
+assert.match(swift,/freshMuse[\s\S]*?else detail=null/);
+assert.match(swift,/topupBal \/ 100000000/);
+console.log('PASS: absolute quota conversion/unknown, confirmed parallel refresh results, no replay of stale Muse cache.');

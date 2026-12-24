@@ -18,7 +18,7 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
    localStorage.setItem('maam_language',lang); window.webkit={messageHandlers:{maamNativeChrome:{postMessage:data=>{window.lastChrome=data;}}}};
    let n=0;const callbacks=new Map();
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{windowLabel:'main',label:'main'}},transformCallback:f=>{callbacks.set(++n,f);return n},unregisterCallback:n=>callbacks.delete(n),convertFileSrc:p=>p,invoke:async(cmd,args)=>{
-    if(cmd==='rename_account'){const a=state.accounts.find(a=>a.uuid===args.uuid&&a.providerId===args.providerId);if(args.alias)a.alias=args.alias;state.stateVersion++;return state;} if(cmd==='get_manager_state'||cmd==='trigger_quota_sync'||cmd==='switch_account')return state;
+    if(cmd==='add_account'){const a={...state.accounts[1],uuid:'new-muse',providerId:args.providerId,alias:args.alias};state.accounts.push(a);state.stateVersion++;state.activeAccount={providerId:args.providerId,uuid:a.uuid};return state;} if(cmd==='rename_account'){const a=state.accounts.find(a=>a.uuid===args.uuid&&a.providerId===args.providerId);if(args.alias)a.alias=args.alias;state.stateVersion++;return state;} if(cmd==='get_manager_state'||cmd==='trigger_quota_sync'||cmd==='switch_account')return state;
     if(cmd==='plugin:event|listen')return ++n;
     if(/get_.*(version|language)/.test(cmd))return '2.8.1';
     if(/get_.*(history|templates|notes|logs|messages|agents|status|channels)/.test(cmd))return [];
@@ -106,7 +106,24 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  await page.locator('#modal-confirm-btn').click();
  await page.locator('.pk-avatar-editor').waitFor({state:'detached',timeout:5000});
  assert.equal(await getRow('b').locator('.pk-custom-avatar').count(),0);
- console.log(width,lang,theme,'stationary long-press, presets, cancel, save, native avatar bridge, upload persistence, drag-sort, reset PASS');
+ // Create form must provide the same avatars and store the choice only on the new UUID.
+ await page.locator('#mobile-quick-menu-btn').click();
+ await page.locator('.pk-picker [data-quick-add-provider="muse"]').click();
+ await page.locator('.pk-avatar-editor').waitFor();
+ assert.equal(await page.locator('[data-pk-avatar-choice]').count(),7);
+ await page.locator('[data-pk-avatar-choice="preset:mint"]').click();
+ await page.locator('#modal-alias-input').fill('New Muse');
+ await page.locator('#modal-confirm-btn').click();
+ await page.locator('.pk-avatar-editor').waitFor({state:'detached'});
+ await page.evaluate(()=>window.__maamReturnFromIosWindow(false));
+ await home.waitFor();
+ const created=await getRow('new-muse').locator('.pk-custom-avatar').getAttribute('src');
+ assert(created.startsWith('data:image/png;base64,'));
+ assert.equal(await getRow('b').locator('.pk-custom-avatar').count(),0);
+ await page.locator('#v2-manage').click();
+ await page.locator('.v21-account[data-switch-uuid="new-muse"] .pk-custom-avatar').waitFor();
+ assert.equal(await page.locator('.v21-account[data-switch-uuid="new-muse"] .pk-custom-avatar').getAttribute('src'),created);
+ console.log(width,lang,theme,'creation and management avatar sync, stationary long-press, presets, cancel, save, native avatar bridge, upload persistence, drag-sort, reset PASS');
  await ctx.close();
 }
 }

@@ -1,3 +1,4 @@
+import { museRemainingYi } from "./panekit-muse-quota";
 /// <reference types="vite/client" />
 import panekitVersionText from "../panekit-version.txt?raw";
 import { avatarDataUrl, readAvatar, writeAvatar, prepareAvatar, museAvatarPresets } from "./panekit-account-avatar";
@@ -798,6 +799,8 @@ type ModalMode =
       providerFilter: string;
       statusFilter: "all" | "alerts" | "available";
       refreshingAll?: boolean;
+      refreshMessage?: string;
+      refreshFailedKeys?: string[];
     }
   | {
       kind: "muse-network";
@@ -10119,7 +10122,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -12627,7 +12630,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
               <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
             </div>
           ` : ""}
-          ${platform==="ios"&&currentAcc?renderPkAvatarPicker(currentAcc,state.providers.find(p=>p.id===currentAcc.providerId)??provider,accountModal.avatarDraft??readAvatar(currentAcc),saving||Boolean(accountModal.avatarProcessing)):""}
+          ${platform==="ios"&&!isBatch?renderPkAvatarPicker(currentAcc??{providerId:targetProvider.id,alias:modal.draft||localizeProviderShortName(targetProvider)},currentAcc?(state.providers.find(p=>p.id===currentAcc.providerId)??provider):targetProvider,accountModal.avatarDraft??(currentAcc?readAvatar(currentAcc):""),saving||Boolean(accountModal.avatarProcessing)):""}
           ${!isBatch ? `<input id="modal-alias-input" class="modal-input" maxlength="60" placeholder="${aliasPlaceholder}" aria-label="${tHtml("备注名称")}" value="${escapeHtml(modal.draft)}" ${saving ? "disabled" : ""} />` : ""}
           ${platform==="ios"&&supportsProxy?`<details class="pk-disclosure" id="pk-network" ${!!selectedPool||!!modal.proxyDraft||proxyTesting||modal.error||document.querySelector("#pk-network[open]")?"open":""}><summary>${tHtml("网络与代理")}</summary>`:""}
           ${supportsProxy ? `
@@ -14531,12 +14534,20 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           ? Math.round(Math.max(0, Math.min(100, value))) : null;
         const used = pct(d?.planUsedPercent) ?? (pct(acc.quotaPercent) !== null ? 100 - pct(acc.quotaPercent)! : null);
         const extraUsed = pct(d?.extraUsedPercent);
-        const meter = (value: number, label: string, tone: string) =>
-          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(t("已用 {0}%",value))}</strong></div><div class="pk-quota-track" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><i style="width:${value}%"></i></div></div>`;
+        const meter = (value: number, label: string, tone: string, amount?: string) =>
+          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(amount??t("已用 {0}%",value))}</strong></div><div class="pk-quota-track" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><i style="width:${value}%"></i></div></div>`;
         const quotaTone = quotaState.status === "critical" || (used ?? 0) >= 95 ? "danger" :
           quotaState.status === "low" || (used ?? 0) >= 80 ? "warn" : "ok";
         const quotaHtml = used !== null ? meter(used, d?.planLabel ? tBackend(d.planLabel) : t("额度"), quotaTone)
           : `<div class="pk-quota-no-data"><span>${tHtml("额度")}</span><strong>${escapeHtml(acc.quotaText ? tBackend(acc.quotaText) : pres.state === "limited" ? t("已耗尽") : t("暂无额度数据"))}</strong></div>`;
+        const isMuse=acc.providerId==="muse";
+        const remainingYi=isMuse?museRemainingYi(d?.extraValue):null;
+        const extraAmount=remainingYi!==null?t("剩余 {0} 亿",remainingYi):t("剩余额度未知");
+        const extraHtml = isMuse && (d?.extraLabel||d?.extraValue||extraUsed!==null)
+          ? extraUsed!==null ? meter(extraUsed,d?.extraLabel?tBackend(d.extraLabel):t("额外额度"),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok",extraAmount)
+            : `<div class="pk-quota-no-data"><span>${tHtml("额外额度")}</span><strong>${escapeHtml(extraAmount)}</strong></div>`
+          : extraUsed!==null&&d?.extraLabel?meter(extraUsed,tBackend(d.extraLabel),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok"):"";
+        const failedRefresh=dModal.refreshFailedKeys?.includes(`${acc.providerId}:${acc.uuid}`);
         const issue = alerts.find(al => al.acc.uuid === acc.uuid && al.acc.providerId === acc.providerId);
         const statusLine = custom ? t("不校验") : ck?.shortText ?? (acc.authState === "logged_out" ? t("未登录") : acc.authState === "authenticated" ? t("有效期未知") : t("待检测"));
         const resetLine = pres.resetText ? (/(重置|reset)/i.test(pres.resetText) ? pres.resetText : t("重置: {0}",pres.resetText)) : "";
@@ -14548,7 +14559,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             <span class="pk-quota-status ${status.tone}">${escapeHtml(status.label)}</span>
           </div>
           ${quotaHtml}
-          ${extraUsed !== null && d?.extraLabel ? meter(extraUsed,tBackend(d.extraLabel),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok") : ""}
+          ${extraHtml}
+          ${failedRefresh?`<div class="pk-quota-issue">${tHtml("本次查询失败，保留上次数据")}</div>`:""}
           ${issue ? `<div class="pk-quota-issue">${escapeHtml(issue.issueText)}</div>` : ""}
           <div class="pk-quota-footer">
             <div class="pk-quota-meta">${resetLine ? `<span>${escapeHtml(resetLine)}</span>` : ""}<span class="${ck?.tone === "expired" || ck?.tone === "critical" ? "warn" : ""}">${escapeHtml(statusLine)}</span></div>
@@ -14582,6 +14594,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 <div class="pk-quota-track availability" role="img" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}"><i style="width:${availablePct}%"></i></div>
               </section>
               ${state.accounts.some(a=>a.providerId==="perplexity") ? `<p class="modal-hint">${tHtml("Perplexity 网页账号暂不计入额度统计。")}</p>` : ""}
+              ${dModal.refreshingAll?`<p class="modal-hint" role="status">${tHtml("正在查询各账号额度…")}</p>`:dModal.refreshMessage?`<p class="modal-hint" role="status">${escapeHtml(dModal.refreshMessage)}</p>`:""}
               <div class="pk-quota-filter">
                 <div class="pk-dash-segment" role="group" aria-label="${tHtml("全部状态")}">
                   ${filterButton("all",t("全部"))}${filterButton("available",t("可用"))}${filterButton("alerts",t("告警 {0}",alerts.length))}
@@ -15275,8 +15288,11 @@ function renderAccountRowHtml(
     acc.autoAlias ? "pending-identity" : acc.providerId,
   ].join(" ");
 
+  const iosProvider = state.platform==="ios"?state.providers.find(p=>p.id===acc.providerId):undefined;
   const resolvedAvatarUrl = resolveAccountAvatarUrl(acc);
-  const avatarNodeHtml = resolvedAvatarUrl
+  const avatarNodeHtml = iosProvider
+    ? `<div class="avatar has-photo pk-managed-avatar">${renderPkAccountAvatar(acc,iosProvider)}</div>`
+    : resolvedAvatarUrl
     ? `<div class="avatar has-photo"><img src="${escapeHtml(resolvedAvatarUrl)}" class="avatar-photo" alt="" draggable="false" /></div>`
     : `<div class="${avatarClass}">${escapeHtml(avatarText)}</div>`;
 
@@ -15311,7 +15327,7 @@ function renderAccountRowHtml(
           </div>
           ${mobileBadgesInner ? `<div class="account-mobile-badges">${mobileBadgesInner}</div>` : ""}
           ${showManualAliasHint ? `<div class="alias-manual-hint"><span>${tHtml("未获取到邮箱")}</span><button class="inline-rename-link" data-provider-id="${escapeHtml(acc.providerId)}" data-rename-uuid="${escapeHtml(acc.uuid)}" type="button">${tHtml("手动改名")}</button></div>` : ""}
-          ${state.platform === "ios" ? `<span class="ios-account-auth-status">${tHtml(isLoggedOut ? "未登录" : hasPageError ? "状态异常" : acc.authState === "authenticated" ? "已登录" : "待登录")}</span>` : compactSubHtml}
+          ${state.platform === "ios" ? `<span class="ios-account-auth-status">${tHtml(hasPageError ? "状态异常" : acc.providerId==="perplexity" ? "网页登录" : isLoggedOut ? "未登录" : acc.authState === "authenticated" ? "已登录" : "待登录")}</span>` : compactSubHtml}
           ${state.platform !== "ios" && !hasDetail && !isLoggedOut && !hasPageError && !switching && cookieInfo ? `<div class="cookie-expiry-line inline ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.shortText)}</span></div>` : ""}
         </div>
         <div class="row-ops">
@@ -15826,10 +15842,10 @@ function renderMobileContactsTab(state: ManagerSnapshot): string {
           const active=key?.uuid===a.uuid&&key.providerId===a.providerId;
           const name=localizeAccountAlias(a.alias);
           const platform=localizeProviderName(p);
-          const pending=a.authState!=="authenticated";
+          const pending=a.providerId!=="perplexity"&&a.authState!=="authenticated";
           const generic=!name || name===t("待登录账号") || name===platform;
           return `<button type="button" class="v21-account" data-switch-uuid="${escapeHtml(a.uuid)}" data-provider-id="${escapeHtml(p.id)}">
-            <span class="v21-logo">${renderProviderLogo(p,"qq-logo-img")}</span>
+            <span class="v21-logo">${renderPkAccountAvatar(a,p)}</span>
             <span class="v21-label"><strong>${escapeHtml(generic?platform:name)}</strong>${generic?"":`<small>${escapeHtml(platform)}</small>`}</span>
             ${pending?`<small class="v21-warn">${tHtml("未登录")}</small>`:active?'<span class="v21-check">✓</span>':""}
           </button>`;
@@ -16286,7 +16302,7 @@ function renderIosWindow(state: ManagerSnapshot): string {
   if (iosWindowSwitching) return `<div class="ios-window-loading" role="status" aria-live="polite"><span class="ios-window-spinner" aria-hidden="true"></span><span>${tHtml("正在切换…")}</span></div>`;
   return `${iosMinimalHeader("窗口")}
     <div class="ios-window-empty">
-      <span class="ios-window-large-icon">${a && prov ? renderProviderLogo(prov,"ios-work-logo") : ICON_CHAT_BUBBLE}</span>
+      <span class="ios-window-large-icon">${a && prov ? renderPkAccountAvatar(a,prov) : ICON_CHAT_BUBBLE}</span>
       <h2>${escapeHtml(iosWindowSwitching ? t("正在切换…") : a || ext ? title : t("选择一个 AI"))}</h2>
       ${!iosWindowSwitching&&!a&&!ext?`<p>${tHtml("从右边缘左滑也可切换账号")}</p>`:""}
       ${iosWindowSwitching ? "" : a ? `<button class="btn primary ios-window-launch" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}" type="button">${tHtml("重试")}</button>` : ext ? `<button class="btn primary ios-window-launch" data-mobile-ext-chat-id="${escapeHtml(ext.id)}" type="button">${tHtml("重试")}</button>` : ""}
@@ -16326,10 +16342,10 @@ async function openPkAccountEdit(a:AccountRecord):Promise<void>{
     timezoneDraft:a.timezone??"",cookieDraft:"",lightweightChat:Boolean(a.lightweightChat),avatarDraft:readAvatar(a)
   });
 }
-function renderPkAvatarPicker(a:AccountRecord, p:ProviderInfo, choice:string, disabled:boolean):string{
+function renderPkAvatarPicker(a:Pick<AccountRecord,"providerId"|"alias">, p:ProviderInfo, choice:string, disabled:boolean):string{
   const option=(value:string,label:string,html:string)=>`<button type="button" class="pk-avatar-option" data-pk-avatar-choice="${escapeHtml(value)}" aria-pressed="${choice===value}" aria-label="${escapeHtml(label)}" ${disabled?"disabled":""}>${html}<small>${escapeHtml(label)}</small></button>`;
   const variants=a.providerId==="muse"?museAvatarPresets.map(v=>option("preset:"+v.id,t(v.label),`<img src="${v.url}" alt="" draggable="false"/>`)).join(""):"";
-  return `<section class="pk-avatar-editor"><div class="pk-avatar-head"><span class="pk-avatar-preview">${renderPkAccountAvatar(a,p,choice)}</span><div><strong>${tHtml("账号头像")}</strong><small>${escapeHtml(localizeAccountAlias(a.alias))}</small></div><button type="button" class="btn" id="pk-avatar-upload" ${disabled?"disabled":""}>${tHtml("上传头像")}</button><input id="pk-avatar-file" type="file" accept="image/*" hidden></div>
+  return `<section class="pk-avatar-editor"><div class="pk-avatar-head"><span class="pk-avatar-preview">${avatarDataUrl(choice)?`<img class="pk-custom-avatar" src="${escapeHtml(avatarDataUrl(choice))}" alt="" draggable="false"/>`:renderProviderLogo(p,"ios-work-logo")}</span><div><strong>${tHtml("账号头像")}</strong><small>${escapeHtml(localizeAccountAlias(a.alias))}</small></div><button type="button" class="btn" id="pk-avatar-upload" ${disabled?"disabled":""}>${tHtml("上传头像")}</button><input id="pk-avatar-file" type="file" accept="image/*" hidden></div>
   <div class="pk-avatar-grid">${option("",t("默认头像"),renderProviderLogo(p,"ios-work-logo"))}${variants}</div>
   <small class="pk-avatar-hint">${tHtml("头像仅保存在本机，不修改网站账号或登录态。")}</small></section>`;
 }
@@ -31243,7 +31259,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
 
   document.querySelectorAll<HTMLButtonElement>("[data-pk-avatar-choice]").forEach(btn=>btn.addEventListener("click",()=>{
-    if(modal.kind!=="rename"||modal.saving||modal.avatarProcessing)return;
+    if((modal.kind!=="rename"&&modal.kind!=="add")||modal.saving||modal.avatarProcessing)return;
     const choice=btn.dataset.pkAvatarChoice??"";
     if(choice&&!avatarDataUrl(choice))return;
     modal.avatarDraft=choice;
@@ -31254,7 +31270,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
   document.querySelector<HTMLInputElement>("#pk-avatar-file")?.addEventListener("change",async(event)=>{
     const file=(event.target as HTMLInputElement).files?.[0];
     const editing=modal;
-    if(!file||editing.kind!=="rename"||editing.saving||editing.avatarProcessing)return;
+    if(!file||(editing.kind!=="rename"&&editing.kind!=="add")||editing.saving||editing.avatarProcessing)return;
     editing.avatarProcessing=true;
     try {
       const choice=await prepareAvatar(file);
@@ -31384,6 +31400,8 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
           &&(currentModal.proxyRelayUrlDraft??"").trim()===(old.proxyRelayUrl??"")
           &&timezone===(old.timezone??"")
           &&Boolean(currentModal.lightweightChat)===Boolean(old.lightweightChat)&&!rawCookies);
+        const previousAccountIds = currentModal.kind==="add"
+          ? new Set((snapshot?.accounts??state.accounts).map(a=>a.uuid)) : null;
         saved = avatarOnly ? true : currentModal.kind === "add"
           ? await callCommand("add_account", {
             providerId: currentModal.providerId,
@@ -31422,6 +31440,20 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
             uuid: currentModal.account.uuid,
             enabled: Boolean(currentModal.lightweightChat),
           });
+        }
+        if(saved&&currentModal.kind==="add"&&state.platform==="ios"&&currentModal.avatarDraft&&previousAccountIds){
+          // The backend generates the profile UUID. Bind only to the unique
+          // newly-created account, never by alias alone or to an existing login.
+          const newProviderId=currentModal.providerId;
+          const candidates=(snapshot?.accounts??[]).filter(a=>a.providerId===newProviderId&&!previousAccountIds.has(a.uuid));
+          const created=candidates.length===1?candidates[0]:undefined;
+          try {
+            if(!created)throw new Error("New account not uniquely identified");
+            writeAvatar(created,currentModal.avatarDraft);
+          } catch {
+            // Creation succeeded: do not present a retry that creates a duplicate.
+            if(snapshot)snapshot.notice=t("账号已创建，头像未保存，可长按账号重新选择。");
+          }
         }
         if(saved&&currentModal.kind==="rename"&&state.platform==="ios"&&currentModal.avatarDraft!==undefined){
           try { writeAvatar(currentModal.account,currentModal.avatarDraft); }
@@ -32466,8 +32498,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     cur.refreshingAll = true;
     render();
     try {
-      snapshot = await invoke<ManagerSnapshot>("trigger_quota_sync");
-    } catch {
+      if(state.platform==="ios"){
+        const result=await invoke<{snapshot:ManagerSnapshot;refreshed:AccountKey[];failed:AccountKey[];cuePending:number}>("refresh_dashboard_quotas");
+        acceptSnapshot(result.snapshot);
+        if(modal===cur){
+          cur.refreshFailedKeys=result.failed.map(k=>`${k.providerId}:${k.uuid}`);
+          const n=result.refreshed.length,fail=result.failed.length;
+          cur.refreshMessage=t("额度查询：{0} 个成功，{1} 个失败",n,fail)+(result.cuePending?(" · "+t("Cue 正在后台同步")):"");
+        }
+      }else{
+        snapshot = await invoke<ManagerSnapshot>("trigger_quota_sync");
+      }
+    } catch(err) {
+      if(modal===cur)cur.refreshMessage=t("额度刷新未完成：{0}",tBackend(String(err)));
     } finally {
       dashboardRefreshingAll = false;
       if (modal === cur) {

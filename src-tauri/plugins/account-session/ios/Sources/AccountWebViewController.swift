@@ -857,6 +857,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     [data-pk-remote-active], [data-pk-remote-active] *, [data-pk-remote-touch], [data-pk-remote-touch] * { cursor: none !important; }
     [data-pk-remote-keyboard] [hidden] { display: none !important; }
     [data-pk-remote-cursor] { visibility: hidden !important; pointer-events: none !important; }
+    [data-pk-remote-fit] { margin-top: var(--pk-fit-margin) !important; clip-path: inset(var(--pk-fit-top) 0 0 0) !important; }
     [data-pk-remote-gap] { height: 0 !important; min-height: 0 !important; max-height: 0 !important; padding: 0 !important; margin: 0 !important; overflow: hidden !important; }
     [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important; }
     [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
@@ -899,17 +900,129 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       if (r.top>=bottom-4 && r.top<=bottom+90 && r.height<=110) tabs.setAttribute("data-pk-remote-tabs","");
     }
   }
+  // Fit a real streamed surface, not the browser page itself. Detect a
+  // uniform top letterbox from the source's pixels (on-device only) or
+  // from the element's explicit contain geometry. Never stretch the media.
+  let fitted=null, fitCandidate=null, fitRetry=0, fitTimer=0;
+  function restoreFit(){
+    if(fitted?.box){fitted.box.removeAttribute("data-pk-remote-fit");fitted.box.style.removeProperty("--pk-fit-top");fitted.box.style.removeProperty("--pk-fit-margin");}
+    fitted=null;fitCandidate=null;
+  }
+  const fitSize=el=>el.tagName==="VIDEO"?[el.videoWidth,el.videoHeight]:el.tagName==="IMG"?[el.naturalWidth,el.naturalHeight]:[el.width,el.height];
+  function measureLetterbox(el){
+    const r=el.getBoundingClientRect(),css=getComputedStyle(el),[w,h]=fitSize(el);
+    if(!w||!h||r.width<innerWidth*.70||r.height<180||r.top>innerHeight*.6)return 0;
+    let renderedW=r.width,renderedH=r.height,above=0;
+    if(css.objectFit==="contain"||css.objectFit==="scale-down"){
+      const scale=Math.min(r.width/w,r.height/h,css.objectFit==="scale-down"?1:Infinity);
+      renderedW=w*scale;renderedH=h*scale;
+      if(renderedW<r.width-3)return 0; // don't guess horizontal letterbox
+      const pos=css.objectPosition.trim().split(/\s+/)[1]||"50%";
+      const ratio=pos==="center"?.5:pos==="top"?0:pos==="bottom"?1:/^\d+(?:\.\d+)?%$/.test(pos)?parseFloat(pos)/100:NaN;
+      if(!Number.isFinite(ratio))return 0;
+      above=Math.max(0,r.height-renderedH)*ratio;
+    }else if(css.objectFit==="cover"||css.objectFit==="none")return 0;
+    let pixels=0;
+    try{
+      const maxSource=Math.min(Math.floor(h*.22),Math.ceil(112*h/renderedH));
+      if(maxSource>4){
+        const sample=document.createElement("canvas");
+        sample.width=96;sample.height=Math.min(112,maxSource);
+        const ctx=sample.getContext("2d",{willReadFrequently:true});
+        if(ctx){
+          ctx.drawImage(el,0,0,w,maxSource,0,0,sample.width,sample.height);
+          const bytes=ctx.getImageData(0,0,sample.width,sample.height).data;
+          let edge=0;
+          const rowStats=y=>{
+            let black=0,light=0;
+            for(let x=0;x<96;x++){
+              const i=(y*96+x)*4;
+              if(bytes[i+3]>245 && Math.max(bytes[i],bytes[i+1],bytes[i+2])<=18)black++;
+              if(bytes[i+3]>245 && Math.min(bytes[i],bytes[i+1],bytes[i+2])>=60)light++;
+            }
+            return {black,light};
+          };
+          // Allow at most two cursor/edge pixels; a real dark page or toolbar
+          // with content isn't a letterbox. Require a clear bright boundary.
+          while(edge<sample.height&&rowStats(edge).black>=94)edge++;
+          const visibleAfter=edge>0&&edge+6<sample.height&&Array.from({length:6},(_,i)=>rowStats(edge+i).light).filter(n=>n>=65).length>=4;
+          if(visibleAfter)pixels=edge*maxSource/sample.height*renderedH/h;
+        }
+      }
+    }catch(_){} // Tainted cross-origin frames are never read or blindly cropped.
+    const amount=Math.round(above+pixels);
+    return amount>=8&&amount<=Math.min(105,r.height*.24)?amount:0;
+  }
+  function fitWrapper(el,toolbar){
+    const r=el.getBoundingClientRect();let box=el;
+    for(let p=el.parentElement,depth=0;p&&p!==document.body&&depth<4;p=p.parentElement,depth++){
+      const a=p.getBoundingClientRect();
+      if(toolbar&&p.contains(toolbar)||p.querySelector("button,input,textarea,[role=tablist],a")||
+         Math.abs(a.width-r.width)>3||Math.abs(a.height-r.height)>3||Math.abs(a.top-r.top)>3||Math.abs(a.left-r.left)>3)break;
+      box=p;
+    }
+    const css=getComputedStyle(box);
+    if(!box.parentElement||css.position==="absolute"||css.position==="fixed"||css.transform!=="none"||css.clipPath!=="none"||css.display==="inline")return null;
+    // Avoid moving only the media if its sibling overlays receive events.
+    if(box===el&&el.parentElement!==document.body&&Array.from(el.parentElement.children).some(s=>s!==el&&visible(s)&&Math.abs(s.getBoundingClientRect().top-r.top)<4))return null;
+    return box;
+  }
+  function applyFit(el,box,amount){
+    const before=el.getBoundingClientRect(),old=getComputedStyle(box),margin=parseFloat(old.marginTop)||0;
+    box.style.setProperty("--pk-fit-top",amount+"px");
+    box.style.setProperty("--pk-fit-margin",(margin-amount)+"px");
+    box.setAttribute("data-pk-remote-fit","");
+    const after=el.getBoundingClientRect();
+    if(Math.abs(after.width-before.width)>1 || Math.abs(after.height-before.height)>1 ||
+       Math.abs(after.left-before.left)>1 || Math.abs(after.top-before.top+amount)>3){
+      box.removeAttribute("data-pk-remote-fit");box.style.removeProperty("--pk-fit-top");box.style.removeProperty("--pk-fit-margin");return false;
+    }
+    fitted={el,box,amount,width:before.width,height:before.height};
+    return true;
+  }
+  function updateFit(toolbar,next){
+    // Never move geometry during active touch/typing; leave the old viewer
+    // alone until a new surface is ready or a real resize occurs.
+    if(fitted){
+      const r=fitted.el.getBoundingClientRect();
+      if(!next.has(fitted.el)||!fitted.box.isConnected||Math.abs(r.width-fitted.width)>2||Math.abs(r.height-fitted.height)>2)restoreFit();
+      else return;
+    }
+    if(!(toolbar||remoteHost||remoteFrame||[...next].some(e=>e.closest(marker))))return;
+    const possible=[...next].filter(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName)&&e.getBoundingClientRect().width>=innerWidth*.70)
+      .sort((a,b)=>a.getBoundingClientRect().top-b.getBoundingClientRect().top);
+    for(const el of possible.slice(0,2)){
+      const amount=measureLetterbox(el),box=amount?fitWrapper(el,toolbar):null;
+      if(!box)continue;
+      if(!fitCandidate||fitCandidate.el!==el||Math.abs(fitCandidate.amount-amount)>2){
+        fitCandidate={el,amount,at:performance.now()};return;
+      }
+      if(performance.now()-fitCandidate.at<250)return;
+      if(applyFit(el,box,Math.min(amount,fitCandidate.amount)))return;
+    }
+    fitCandidate=null;
+  }
+  function retryFit(){
+    if(fitTimer||fitRetry>=9)return;
+    fitRetry++;
+    fitTimer=setTimeout(()=>{fitTimer=0;schedule();},fitRetry<5?400:900);
+  }
   function tidyRemoteChrome(toolbar,next) {
-    // Only remove small software-cursor overlays, never pixels in the video.
+    // Remove DOM software cursors only. A cursor inside the detected letterbox
+    // disappears with it; do not erase arbitrary remote-page pixels.
     if (!document.body || !next.size || !(remoteMode || remoteHost || remoteFrame)) return;
-    for(const el of document.querySelectorAll('[data-testid*="cursor" i],[id*="cursor" i],[class*="cursor" i],img[src*="cursor" i]')){
+    for(const el of document.querySelectorAll('[data-testid*="cursor" i],[id*="cursor" i],[class*="cursor" i],img[src*="cursor" i],[data-testid*="pointer" i],[id*="pointer" i],[class*="pointer" i],[aria-label*="mouse cursor" i],[title*="mouse cursor" i],svg,img')){
       if(el.hasAttribute("data-pk-remote-cursor"))continue;
-      const label=[el.id,typeof el.className==="string"?el.className:"",el.getAttribute("data-testid"),el.getAttribute("src")].join(" ");
+      const label=[el.id,typeof el.className==="string"?el.className:"",el.getAttribute("data-testid"),el.getAttribute("src"),el.getAttribute("aria-label"),el.getAttribute("title")].join(" ");
       const r=el.getBoundingClientRect();
       const css=getComputedStyle(el);
       const namedCursor=/(?:remote|mouse|vnc|pointer|software)[_-]?cursor|cursor[-_](?:overlay|image|layer)|(?:^|[ /])cursor\.(?:png|svg|gif)/i.test(label);
-      const neutralCursor=/\bcursor\b/i.test(label)&&/^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none";
-      if((namedCursor||neutralCursor) &&
+      const neutralCursor=/\b(?:cursor|mouse|pointer)\b/i.test(label)&&/^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none";
+      const cornerOverlay=(el.tagName.toLowerCase()==="svg"||el.tagName==="IMG")&&
+        /^(absolute|fixed)$/.test(css.position)&&css.pointerEvents==="none"&&r.left<=12&&r.top<=innerHeight*.35&&
+        r.width<=42&&r.height<=42&&Number(css.zIndex)>0&&el.getAttribute("aria-hidden")==="true"&&
+        !toolbar?.contains(el)&&!el.closest('[role="tablist"],[role="tab"],[role="img"],[data-pk-remote-keyboard]');
+      if((namedCursor||neutralCursor||cornerOverlay) &&
          r.width>0&&r.height>0&&r.width<=64&&r.height<=64&&!el.closest('button,a,input,textarea,[contenteditable=true]'))
         el.setAttribute("data-pk-remote-cursor","");
     }
@@ -938,7 +1051,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       for(const old of document.querySelectorAll("[data-pk-remote-toolbar],[data-pk-remote-row],[data-pk-remote-tabs]")){
         old.removeAttribute("data-pk-remote-toolbar");old.removeAttribute("data-pk-remote-row");old.removeAttribute("data-pk-remote-tabs");
       }
-      currentToolbar=toolbar;
+      currentToolbar=toolbar;fitRetry=0;
     }
     if (toolbar && !toolbar.hasAttribute("data-pk-remote-toolbar")) compactToolbar(toolbar);
     remoteMode=Boolean(toolbar);
@@ -957,8 +1070,13 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       el.setAttribute("data-pk-remote-touch","");
     }
     for(const old of screens)if(!next.has(old))old.removeAttribute("data-pk-remote-touch");
+    if([...next].some(el=>!screens.has(el)&&/^(VIDEO|CANVAS|IMG)$/.test(el.tagName)))fitRetry=0;
     screens=next;
     tidyRemoteChrome(toolbar,next);
+    if(!gesture&&!pinch&&(!keyboardEntry||document.activeElement!==keyboardEntry)){
+      updateFit(toolbar,next);
+      if(!fitted&&next.size&&(toolbar||remoteHost||remoteFrame||[...next].some(e=>e.closest(marker))))retryFit();
+    }
     syncKeyboardControls();
   }
   let queued=false,lastScan=0;
@@ -973,7 +1091,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   const observer=new MutationObserver(schedule);
   observer.observe(document,{childList:true,subtree:true});
   document.addEventListener("DOMContentLoaded",schedule,{once:true});
-  window.addEventListener("resize",schedule,{passive:true});
+  window.addEventListener("resize",()=>{if(!gesture&&!pinch){restoreFit();fitRetry=0;}schedule();},{passive:true});
+  document.addEventListener("loadeddata",()=>{fitRetry=0;schedule();},true);
+  document.addEventListener("load",e=>{if(e.target?.tagName==="IMG"){fitRetry=0;schedule();}},true);
   schedule();
 
   // The viewer is a remote desktop. Do not send mouse-down until we
@@ -983,17 +1103,18 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   let gesture=null, blockedUntil=0, replaying=false, multi=false, lastTap=null;
   let pendingWheel=null,wheelFrame=0;
   const blockedControl='button,a,input,textarea,select,[contenteditable=true],[role=button],[role=tab]';
+  const clippedHit=(el,rect,x,y)=>hit(rect,x,y)&&(!fitted||!(el===fitted.box||el===fitted.el||fitted.box.contains(el))||y>=fitted.box.getBoundingClientRect().top+fitted.amount);
   const hit=(rect,x,y)=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
   const targetFor=(target,x,y)=>{
     if(!target?.closest || target.closest(blockedControl) || target.closest("[data-pk-remote-keyboard]") || currentToolbar?.contains(target))return null;
     let screen=target.closest("[data-pk-remote-touch]");
-    if(screen && screens.has(screen))return target;
+    if(screen && screens.has(screen)&&clippedHit(screen,screen.getBoundingClientRect(),x,y))return target;
     // Some streamed viewers put a transparent input overlay over canvas,
     // video or image; pointer events hit that overlay, not the media node.
     for(const el of screens){
       if(el.tagName==="IFRAME" || !el.isConnected)continue;
       const r=el.getBoundingClientRect();
-      if(hit(r,x,y) && (el.parentElement?.contains(target) || (remoteMode && r.width>innerWidth*.55)))return target;
+      if(clippedHit(el,r,x,y) && (el.parentElement?.contains(target) || (remoteMode && r.width>innerWidth*.55)))return target;
     }
     return null;
   };
@@ -1041,7 +1162,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if(!document.body)return;
     const candidates=[...screens].filter(e=>e.tagName!=="IFRAME"&&e.isConnected);
     const active=Boolean(candidates.length&&(remoteMode||remoteHost||remoteFrame));
-    document.documentElement?.toggleAttribute("data-pk-remote-active",active);
+    document.documentElement?.toggleAttribute("data-pk-remote-active",Boolean(screens.size&&(remoteMode||remoteHost||remoteFrame)));
     if(!active){if(keyboardBar){hideKeyboard();keyboardBar.remove();keyboardBar=keyboardEntry=keyboardToggle=keyboardClose=null;}keyboardTarget=null;return;}
     if(!keyboardTarget?.isConnected)keyboardTarget=candidates.find(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName))||candidates[0];
     if(keyboardBar?.isConnected)return;
@@ -1092,8 +1213,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     for(const el of screens){
       if(!/^(CANVAS|VIDEO|IMG)$/.test(el.tagName))continue;
       const r=el.getBoundingClientRect();
-      if(!hit(r,x,y)||r.width<160)continue;
-      if(x>=r.left+r.width*.21&&x<=r.left+r.width*.91&&y>=r.top+r.width*.065&&y<=r.top+r.width*.18)return true;
+      if(!clippedHit(el,r,x,y)||r.width<160)continue;
+      const top=r.top+(fitted?.el===el?fitted.amount:0);
+      if(x>=r.left+r.width*.21&&x<=r.left+r.width*.91&&y>=top+r.width*.065&&y<=top+r.width*.18)return true;
     }
     return false;
   }
@@ -3056,6 +3178,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     const saveDetail = (detail) => {
       if (!detail || !detail.planLabel) return;
       window.__maamQuotaDetail = detail;
+      window.__pkQuotaObservedSeq = (window.__pkQuotaObservedSeq || 0) + 1;
       try { localStorage.setItem('__maam_cached_quota_detail_v2__', JSON.stringify(detail)); } catch (_) {}
       const rem = typeof detail.planUsedPercent === 'number' ? Math.max(0, Math.min(100, 100 - detail.planUsedPercent)) : null;
       setQuota(detail.planValue || detail.planLabel, rem);
@@ -3135,12 +3258,15 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       const topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
       const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
       let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
-      if (topupVal || (typeof topupTot === 'number' && topupTot > 0)) {
+      if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && topupBal >= 1000000)) {
         extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || '额外的使用额度';
         if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
           extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
         }
-        extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
+        const absoluteRemaining = typeof topupBal === 'number' && Number.isFinite(topupBal) && topupBal >= 0 &&
+          (topupBal >= 1000000 || (typeof topupTot === 'number' && Number.isFinite(topupTot) && topupTot >= 1000000 && topupBal <= topupTot));
+        extraValue = absoluteRemaining ? '剩余 ' + (topupBal > 0 && topupBal < 100000 ? '<0.001' : (topupBal / 100000000).toFixed(3)) + ' 亿'
+          : topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
         extraSubtext = '从不过期';
       }
       return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };
@@ -3395,11 +3521,20 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       return JSON.stringify({ auth: false, loggedOut: false, staleSession: false, typed, email: '', avatar: '', quotaText: '', quotaPct: null, quotaDetail: null });
     }
     let detail = window.__maamQuotaDetail || null;
-    if (!detail) {
+    const muse = host === 'muse.ai' || host.endsWith('.muse.ai');
+    // A manual background quota refresh can be newer than a parked page's
+    // cache. Send only a newly observed Muse network response, never replay it
+    // every 1.1 seconds or re-send localStorage after switching windows.
+    const seq=window.__pkQuotaObservedSeq||0;
+    const freshMuse = muse && seq>0 && seq!==(window.__pkQuotaEmittedSeq||0);
+    if (muse) {
+      if(freshMuse)window.__pkQuotaEmittedSeq=seq;
+      else detail=null;
+    } else if (!detail) {
       try { detail = JSON.parse(localStorage.getItem('__maam_cached_quota_detail_v2__') || 'null'); } catch (_) {}
     }
-    let quotaText = (detail && (detail.planValue || detail.planLabel)) || (window.__maamQuota && window.__maamQuota.text) || '';
-    let quotaPct = detail && typeof detail.planUsedPercent === 'number' ? Math.max(0, 100 - detail.planUsedPercent) : (window.__maamQuota ? window.__maamQuota.pct : null);
+    let quotaText = (detail && (detail.planValue || detail.planLabel)) || (!muse && window.__maamQuota && window.__maamQuota.text) || '';
+    let quotaPct = detail && typeof detail.planUsedPercent === 'number' ? Math.max(0, 100 - detail.planUsedPercent) : (!muse && window.__maamQuota ? window.__maamQuota.pct : null);
     const cands = [];
     if (window.__maamApiEmail) cands.push(window.__maamApiEmail);
     const bm = bodyText.match(re);
