@@ -816,6 +816,183 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   private static let maxJsDownloadBytes: Int64 = 256 * 1024 * 1024
 
+  // Scoped input adapter for Muse's streamed browser, including remote subframes.
+  private static let museRemoteTouchScript = #"""
+(() => {
+  "use strict";
+  if (window.__pkMuseTouchInstalled) return;
+  window.__pkMuseTouchInstalled = true;
+  const host = location.hostname.toLowerCase();
+  const remoteHost = /(?:^|\.)(?:metaaivm\.com|ecto1usercontent\.com|metaaiusercontent\.com|browserbase\.com|novnc\.com|livekit\.cloud|e2b\.(?:dev|app)|daytona\.io|meta-agents-apps\.workers\.dev|d2wd4rtwmj1kpu\.cloudfront\.net)$/.test(host);
+  const primaryHost = /(?:^|\.)(?:muse\.ai|museai\.com)$/.test(host);
+  // Don't alter unrelated websites, auth popups or standard web controls.
+  if (!primaryHost && !remoteHost) return;
+  const marker = '[id*="novnc" i],[class*="novnc" i],[data-testid*="remote-browser" i],[data-testid*="remote-desktop" i],[data-testid*="browser-screen" i],[data-testid*="browser-view" i],[data-testid*="screencast" i],[aria-label*="remote screen" i],[aria-label*="remote desktop" i],[aria-label*="browser preview" i]';
+  const screenSelector = 'canvas,video,img,[role="application"]';
+  const visible = el => {
+    const rect = el.getBoundingClientRect();
+    return rect.width >= 160 && rect.height >= 140 && rect.bottom > 0 && rect.right > 0 &&
+      rect.top < innerHeight && rect.left < innerWidth;
+  };
+  const text = el => (el?.textContent || "").trim().replace(/\s+/g, " ");
+  const userControls = el => /^(停止|stop)$/i.test(text(el)) || /^(完成|done|finish)$/i.test(text(el));
+  let currentToolbar = null;
+  let remoteMode = false;
+  let screens = new Set();
+  const style = document.createElement("style");
+  style.textContent = `
+    [data-pk-remote-touch] { touch-action: none !important; -webkit-user-select: none !important; }
+    [data-pk-remote-toolbar] { padding-block: 6px !important; margin-block: 0 !important; row-gap: 4px !important; min-height: 0 !important; }
+    [data-pk-remote-row] { padding-block: 3px !important; margin-block: 0 !important; row-gap: 3px !important; min-height: 0 !important; }
+    [data-pk-remote-tabs] { padding-block: 2px !important; margin-block: 0 !important; min-height: 44px !important; }
+  `;
+  function attachStyle() {
+    if (!style.isConnected && document.documentElement) document.documentElement.appendChild(style);
+  }
+  function findToolbar() {
+    if (!primaryHost) return null;
+    // Match the actual takeover heading, then locate its smallest container
+    // with both independent Stop and Done controls. Never hide either action.
+    const candidates = document.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div');
+    for (const heading of candidates) {
+      if (heading.childElementCount > 0 || !/^(全由你掌控|由你掌控|你已接管|you(?:'|’)?re in control|you are in control|you(?:'|’)?re in charge)$/i.test(text(heading))) continue;
+      let box = heading.parentElement;
+      for (let depth=0; box && depth<6; depth++, box=box.parentElement) {
+        const controls = [...box.querySelectorAll('button,[role="button"]')].filter(userControls);
+        if (controls.some(el=>/^(停止|stop)$/i.test(text(el))) && controls.some(el=>/^(完成|done|finish)$/i.test(text(el)))) {
+          const r = box.getBoundingClientRect();
+          if (r.height > 0 && r.top < innerHeight*.5 && r.height < innerHeight*.48) return box;
+          break;
+        }
+      }
+    }
+    return null;
+  }
+  function compactToolbar(box) {
+    box.setAttribute("data-pk-remote-toolbar","");
+    // Compact inner layout rows, not buttons, text or the streamed screen.
+    for (const el of [...box.children,...[...box.children].flatMap(n=>[...n.children])]) {
+      if (!el.matches("div,section,header") || el.querySelector("canvas,video,iframe") || el.matches("button,[role=button]")) continue;
+      const css = getComputedStyle(el);
+      if (/flex|grid/.test(css.display)) el.setAttribute("data-pk-remote-row","");
+    }
+    const bottom=box.getBoundingClientRect().bottom;
+    for (const tabs of document.querySelectorAll('[role="tablist"]')) {
+      const r=tabs.getBoundingClientRect();
+      if (r.top>=bottom-4 && r.top<=bottom+90 && r.height<=110) tabs.setAttribute("data-pk-remote-tabs","");
+    }
+  }
+  function update() {
+    attachStyle();
+    const toolbar=findToolbar();
+    if(currentToolbar!==toolbar){
+      for(const old of document.querySelectorAll("[data-pk-remote-toolbar],[data-pk-remote-row],[data-pk-remote-tabs]")){
+        old.removeAttribute("data-pk-remote-toolbar");old.removeAttribute("data-pk-remote-row");old.removeAttribute("data-pk-remote-tabs");
+      }
+      currentToolbar=toolbar;
+    }
+    if (toolbar && !toolbar.hasAttribute("data-pk-remote-toolbar")) compactToolbar(toolbar);
+    remoteMode=Boolean(toolbar);
+    const next=new Set();
+    for(const el of document.querySelectorAll(screenSelector)){
+      if(!visible(el) || el.closest("button,a,input,textarea,[contenteditable=true]") || (toolbar && toolbar.contains(el)))continue;
+      const explicit=Boolean(el.closest(marker));
+      // An image needs an explicit remote-view marker; arbitrary images and
+      // normal reading pages must retain the original native scroll behavior.
+      if (el.tagName==="IMG" && !explicit) continue;
+      if (el.tagName==="VIDEO" && el.controls && !explicit) continue;
+      if(!explicit && !remoteMode && !remoteHost)continue;
+      next.add(el);
+      el.setAttribute("data-pk-remote-touch","");
+    }
+    for(const old of screens)if(!next.has(old))old.removeAttribute("data-pk-remote-touch");
+    screens=next;
+  }
+  let queued=false,lastScan=0;
+  // A changing remote frame or chat message must not cause repeated DOM
+  // measurements. Input itself stays independent of this slower scan.
+  const schedule=()=>{
+    if(queued)return;
+    queued=true;
+    const delay=Math.max(0,250-(Date.now()-lastScan));
+    setTimeout(()=>requestAnimationFrame(()=>{queued=false;lastScan=Date.now();update();}),delay);
+  };
+  const observer=new MutationObserver(schedule);
+  observer.observe(document,{childList:true,subtree:true});
+  document.addEventListener("DOMContentLoaded",schedule,{once:true});
+  window.addEventListener("resize",schedule,{passive:true});
+  schedule();
+
+  let gesture=null;
+  let suppress=null;
+  let pendingWheel=null,wheelFrame=0;
+  const targetFor=e=>{
+    const target=e.target;
+    if(!target?.closest || target.closest("button,a,input,textarea,[contenteditable=true]")) return null;
+    const screen=target.closest("[data-pk-remote-touch]");
+    return screen && screens.has(screen) ? screen : null;
+  };
+  const emitWheel=(screen,touch,dx,dy)=>{
+    // Invert the finger motion, as a physical trackpad does. Bubble through
+    // the original remote viewer so its existing wheel protocol sends the input.
+    const ev=new WheelEvent("wheel",{bubbles:true,cancelable:true,composed:true,view:window,
+      clientX:touch.clientX,clientY:touch.clientY,deltaMode:0,
+      deltaX:Math.max(-160,Math.min(160,dx)),deltaY:Math.max(-160,Math.min(160,dy))});
+    screen.dispatchEvent(ev);
+  };
+  const flushWheel=()=>{
+    if(wheelFrame){cancelAnimationFrame(wheelFrame);wheelFrame=0;}
+    const p=pendingWheel;pendingWheel=null;
+    if(p && p.screen.isConnected)emitWheel(p.screen,p.touch,p.dx,p.dy);
+  };
+  const queueWheel=(screen,touch,dx,dy)=>{
+    if(pendingWheel && pendingWheel.screen!==screen)flushWheel();
+    if(!pendingWheel)pendingWheel={screen,touch,dx:0,dy:0};
+    pendingWheel.touch=touch;pendingWheel.dx+=dx;pendingWheel.dy+=dy;
+    if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{wheelFrame=0;flushWheel();});
+  };
+  window.addEventListener("touchstart",e=>{
+    if(e.touches.length!==1){flushWheel();gesture=null;return;}
+    suppress=null;
+    const target=targetFor(e);
+    if(!target)return;
+    const t=e.touches[0];
+    gesture={target,id:t.identifier,x:t.clientX,y:t.clientY,startX:t.clientX,startY:t.clientY,scrolling:false};
+    // Leave a genuine one-finger tap untouched so WebKit/site clicks keep working.
+  },{capture:true,passive:true});
+  window.addEventListener("touchmove",e=>{
+    if(!gesture)return;
+    if(e.touches.length!==1){flushWheel();gesture=null;return;}
+    const t=e.touches[0],g=gesture;
+    if(t.identifier!==g.id || !g.target.isConnected){gesture=null;return;}
+    if(!g.scrolling && Math.hypot(t.clientX-g.startX,t.clientY-g.startY)<9)return;
+    const first=!g.scrolling;
+    g.scrolling=true;
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();
+    if(first)emitWheel(g.target,t,g.x-t.clientX,g.y-t.clientY);
+    else queueWheel(g.target,t,g.x-t.clientX,g.y-t.clientY);
+    g.x=t.clientX;g.y=t.clientY;
+  },{capture:true,passive:false});
+  function finish(e){
+    if(gesture?.scrolling){
+      flushWheel();
+      if(e.cancelable)e.preventDefault();
+      e.stopImmediatePropagation();
+      suppress={target:gesture.target,until:Date.now()+400};
+    }
+    gesture=null;
+  }
+  window.addEventListener("touchend",finish,{capture:true,passive:false});
+  window.addEventListener("touchcancel",()=>{flushWheel();gesture=null;suppress=null;},{capture:true,passive:true});
+  window.addEventListener("click",e=>{
+    if(suppress && Date.now()<suppress.until && suppress.target.contains(e.target)){
+      e.preventDefault();e.stopImmediatePropagation();suppress=null;
+    }
+  },{capture:true});
+})();
+"""#
+
   private static let downloadBridgeScript = #"""
 (() => {
   try {
@@ -1242,6 +1419,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     config.userContentController.addUserScript(
       WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     )
+    if spec.providerId == "muse" {
+      config.userContentController.addUserScript(
+        WKUserScript(source: Self.museRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+      )
+    }
     if let tzScript = spec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       config.userContentController.addUserScript(
         WKUserScript(source: tzScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
@@ -2334,6 +2516,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       configuration.userContentController.addUserScript(
         WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
       )
+      if currentSpec.providerId == "muse" {
+        configuration.userContentController.addUserScript(
+          WKUserScript(source: Self.museRemoteTouchScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
+      }
       if let tzScript = currentSpec.timezoneInitScript, !tzScript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         configuration.userContentController.addUserScript(
           WKUserScript(source: tzScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)

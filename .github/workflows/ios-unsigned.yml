@@ -44,7 +44,9 @@ jobs:
           done
       - run: npm ci --no-audit --no-fund
       - name: Verify direct Settings actions and localization
-        run: node tests/panekit-settings.test.cjs
+        run: |
+          node tests/panekit-settings.test.cjs
+          node tests/panekit-muse-touch.test.cjs
       - run: bash scripts/build-ios-ipa.sh
       - name: Verify IPA bundle
         run: |
