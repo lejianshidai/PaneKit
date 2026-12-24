@@ -160,7 +160,7 @@ impl SessionManager {
     }
     let trimmed = raw_alias.trim();
     let (alias, auto_alias) = if trimmed.is_empty() {
-      if provider_id.is_custom() {
+      if provider_id.is_custom() || provider_id.is_perplexity() {
         let fallback_name = spec.info.short_name.trim();
         (
           if fallback_name.is_empty() {
@@ -254,7 +254,7 @@ impl SessionManager {
 
       let initial_auth = if provider_id.is_custom() {
         AuthState::Authenticated
-      } else if parsed_cookie_specs.is_some() {
+      } else if provider_id.is_perplexity() || parsed_cookie_specs.is_some() {
         AuthState::Unknown
       } else {
         AuthState::LoggedOut

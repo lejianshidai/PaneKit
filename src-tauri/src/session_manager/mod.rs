@@ -2395,7 +2395,7 @@ impl SessionManager {
   }
 
   async fn check_and_alert_account_health(&self, app: &AppHandle, key: &AccountKey) {
-    if key.provider_id.is_custom() {
+    if key.provider_id.is_custom() || key.provider_id.is_perplexity() {
       return;
     }
     let acc_opt = {

@@ -18,7 +18,7 @@ console.log('PASS: native appearance IPC, persisted theme, both loading phases, 
 
 assert.match(vc,/floatingBallDiameter: CGFloat = 46/);
 assert.match(vc,/edgeOffset = diameter \/ 2 \+ floatingBallEdgeInset/);
-assert.match(vc,/config.image = UIImage\(systemName: "ellipsis"/);
+assert.match(vc,/config.image = nil/);
 assert.match(vc,/floatingBall.alpha = 1/);
 assert.match(vc,/floatingBall.layer.borderWidth = 1/);
 assert.match(vc,/func applyUiAppearance\(\)[\s\S]*?updateFloatingBallAppearance\(\)/);

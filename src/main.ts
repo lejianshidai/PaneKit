@@ -2084,6 +2084,7 @@ type ProviderLogoSpec = { src: string; fullBleed: boolean; monoDark?: boolean };
 const PROVIDER_LOGOS: Record<string, ProviderLogoSpec> = {
   grok: { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzE2MTgxZSIvPjxwYXRoIGQ9Ik0yMSA4QTkuNSA5LjUgMCAxIDAgMjUgMTRNMTEgMjFMMjYgNk0xNiAxNmg5IiBzdHJva2U9IndoaXRlIiBzdHJva2Utd2lkdGg9IjIuMiIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg==", fullBleed: true },
   instinct: { src: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iOCIgZmlsbD0iIzUzNDRiNiIvPjxwYXRoIGQ9Ik02IDE3aDRsMy04IDUgMTQgMy04aDUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMi40IiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIGZpbGw9Im5vbmUiLz48L3N2Zz4K", fullBleed: true },
+  perplexity: { src: "/logos/perplexity.svg", fullBleed: true },
   muse: { src: "/logos/muse.png", fullBleed: true },
   hark: { src: "/logos/hark.svg", fullBleed: false, monoDark: true },
   cue: { src: "/logos/cue.png", fullBleed: true },
@@ -2478,7 +2479,7 @@ function collectDashboardAlertItems(state: ManagerSnapshot): Array<{
     const presence = resolveAccountPresence(state, acc);
     const cookieInfo = formatCookieExpiry(acc);
 
-    if (prov.isCustom) {
+    if (prov.isCustom || acc.providerId === "perplexity") {
       if (pageError) {
         items.push({
           acc,
@@ -4207,6 +4208,9 @@ function resolveAccountPresence(
   resetText: string;
 } {
   const pageError = findAccountPageError(state, acc);
+  if (acc.providerId === "perplexity") {
+    return { state: pageError ? "offline" : "unknown", label: pageError ? t("异常") : t("网页登录"), resetText: "" };
+  }
   if (isCustomProviderId(acc.providerId)) {
     if (pageError) {
       return {
@@ -8113,7 +8117,7 @@ function findAccountPageError(
 
 function isAccountGroupEligible(state: ManagerSnapshot, acc: AccountRecord): boolean {
   const provider = state.providers.find((p) => p.id === acc.providerId);
-  if (!provider || !provider.enabled) return false;
+  if (!provider || !provider.enabled || acc.providerId === "perplexity") return false;
   if (acc.authState !== "authenticated") return false;
   if (typeof acc.cookieExpiresAtMs === "number" && acc.cookieExpiresAtMs <= Date.now()) {
     return false;
@@ -10115,7 +10119,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -12573,8 +12577,9 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
     const title = creating
       ? t("新增 {0} 账号", escapeHtml(localizeProviderShortName(targetProvider)))
       : t("账号设置");
+    const webOnly = targetProviderId === "perplexity" || (modal.kind === "rename" && modal.account.providerId === "perplexity");
     const aliasPlaceholder = creating
-      ? t("备注名称（留空则自动获取登录邮箱）")
+      ? webOnly ? t("备注名称（选填）") : t("备注名称（留空则自动获取登录邮箱）")
       : t("备注名称（留空保留原备注）");
     const testRes = modal.proxyTestResult;
     const proxyRotating = Boolean(modal.proxyRotating);
@@ -12586,7 +12591,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       : null;
     const cookieInfo = currentAcc ? formatCookieExpiry(currentAcc) : null;
     const accountModal = modal;
-    const isBatch = hasProExtensions() && creating && Boolean(accountModal.batchMode);
+    const isBatch = !webOnly && hasProExtensions() && creating && Boolean(accountModal.batchMode);
     const batchItems = isBatch
       ? parseBatchCookieItems(accountModal.batchTextDraft ?? "", accountModal.batchFiles ?? [])
       : [];
@@ -12615,7 +12620,8 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card pk-account-sheet">
           <div class="modal-title">${title}</div>
-          ${creating && hasProExtensions() ? `
+          ${creating && webOnly ? `<p class="modal-hint">${tHtml("在独立窗口内使用 Perplexity 官网邮箱登录；登录与对话数据按账号隔离。暂不支持 Google 授权、额度检测和群聊。")}</p>` : ""}
+          ${creating && !webOnly && hasProExtensions() ? `
             <div class="settings-tabs" role="tablist" style="margin-bottom:10px;">
               <button class="settings-tab-btn${!isBatch ? " active" : ""}" type="button" data-add-mode="single" ${saving ? "disabled" : ""}>${tHtml("单个创建")}</button>
               <button class="settings-tab-btn${isBatch ? " active" : ""}" type="button" data-add-mode="batch" ${saving ? "disabled" : ""}>${tHtml("批量导入 Cookie")}</button>
@@ -12734,7 +12740,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
             </label>
           ` : ""}
           ${cookieInfo ? `<div class="cookie-detail-box ${cookieInfo.tone}" title="${escapeHtml(cookieInfo.tooltip)}"><span class="cookie-expiry-dot"></span><span>${escapeHtml(cookieInfo.detailText)}</span></div>` : ""}
-          ${isBatch ? `
+          ${webOnly ? "" : isBatch ? `
             <div class="cookie-import-section">
               <div class="setting-field-head" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
                 <label class="modal-desc" for="modal-batch-cookie-input" style="margin:0;">${tHtml("批量粘贴或导入多份 Cookie（每行 1 个账号，或用 --- 分隔 Netscape / JSON）")}</label>
@@ -14453,11 +14459,11 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "dashboard") {
     const dModal = modal;
-    const enabledProvs = state.providers.filter((p) => p.enabled);
+    const enabledProvs = state.providers.filter((p) => p.enabled && p.id !== "perplexity");
     const enabledSet = new Set(enabledProvs.map((p) => p.id));
     const provMap = new Map(enabledProvs.map((p) => [p.id, p]));
     const allAccs = state.accounts.filter((a) => enabledSet.has(a.providerId));
-    const alerts = collectDashboardAlertItems(state);
+    const alerts = collectDashboardAlertItems(state).filter(a=>a.acc.providerId !== "perplexity");
     let availableCount = 0;
     let alertAccCount = 0;
     let expiringCookieCount = 0;
@@ -14575,6 +14581,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 </div>
                 <div class="pk-quota-track availability" role="img" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}"><i style="width:${availablePct}%"></i></div>
               </section>
+              ${state.accounts.some(a=>a.providerId==="perplexity") ? `<p class="modal-hint">${tHtml("Perplexity 网页账号暂不计入额度统计。")}</p>` : ""}
               <div class="pk-quota-filter">
                 <div class="pk-dash-segment" role="group" aria-label="${tHtml("全部状态")}">
                   ${filterButton("all",t("全部"))}${filterButton("available",t("可用"))}${filterButton("alerts",t("告警 {0}",alerts.length))}
@@ -16540,7 +16547,7 @@ function v2Rows(state:ManagerSnapshot,drawer:boolean):string {
       const row=`<button type="button" data-pk-order="${escapeHtml(id)}" data-pk-search="${escapeHtml(localizeProviderName(p))}" class="ios-window-account-row ${active?"active":""}" data-ios-window-account data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}">
         <span class="ios-window-account-logo">${renderPkAccountAvatar(a,p)}</span>
         <span class="ios-window-account-name"><strong>${escapeHtml((generic?platform:nickname)+suffix)}</strong>${generic?"":`<small>${escapeHtml(platform)}</small>`}</span>
-        <span class="ios-window-account-indicator">${a.authState!=="authenticated"?tHtml("未登录"):active?(drawer?"✓":tHtml("当前窗口")):""}</span></button>`;
+        <span class="ios-window-account-indicator">${a.providerId==="perplexity"?(active?(drawer?"✓":tHtml("当前窗口")):tHtml("网页登录")):a.authState!=="authenticated"?tHtml("未登录"):active?(drawer?"✓":tHtml("当前窗口")):""}</span></button>`;
       manual.set(id,row);
       ordered.push(row);
       (active?current:desktopPinnedIds.has('acc:'+a.providerId+':'+a.uuid)?pinned:other).push(row);
@@ -16606,7 +16613,7 @@ function renderIosChooser(state: ManagerSnapshot): string {
       <div class="ios-chooser-grab" aria-hidden="true"></div>
       <header><h2>${tHtml("选择 AI")}</h2><button id="ios-chooser-close" class="ios-glass-circle" type="button" aria-label="${tHtml("关闭")}">×</button></header>
       <div class="ios-chooser-scroll">
-        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderPkAccountAvatar(a,providers.get(a.providerId)!)}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
+        ${accounts.map(a=>`<button class="ios-chooser-row" type="button" data-provider-id="${escapeHtml(a.providerId)}" data-switch-uuid="${escapeHtml(a.uuid)}"><span class="ios-minimal-avatar">${renderPkAccountAvatar(a,providers.get(a.providerId)!)}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(localizeAccountAlias(a.alias))}</strong><small>${escapeHtml(localizeProviderShortName(providers.get(a.providerId)!))}</small></span><span class="ios-chooser-status ${a.authState==="authenticated"?"is-online":""}" aria-label="${tHtml(a.providerId==="perplexity"?"网页登录":a.authState==="authenticated"?"已登录":"未登录")}"></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         ${external.map(e=>`<button class="ios-chooser-row" type="button" data-mobile-ext-chat-id="${escapeHtml(e.id)}"><span class="ios-minimal-avatar">${ICON_USER_PLUS}</span><span class="ios-minimal-row-body"><strong>${escapeHtml(e.name)}</strong><small>${e.kind==="openai_api"?"API":"CLI"}</small></span><span class="ios-minimal-chevron">›</span></button>`).join("")}
         <button class="ios-chooser-row ios-chooser-add" data-pk-add type="button"><span class="ios-minimal-avatar">${ICON_PLUS}</span><span>${tHtml("新增账号")}</span></button>
       </div>

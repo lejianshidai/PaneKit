@@ -3808,10 +3808,15 @@ impl SessionManager {
       (spec, target_entry_url, resolved_mobile_proxy, desktop_bridge_script)
     };
 
-    let timezone_init_script = Self::build_mobile_session_init_script(
-      account.timezone.as_deref(),
-      self.auto_approve.load(Ordering::SeqCst),
-    );
+    let timezone_init_script = if account.provider_id.is_perplexity() {
+      // Web-only access: apply only the user-selected timezone, no auto-approval.
+      account.timezone.as_deref().map(platform::build_timezone_override_init_js)
+    } else {
+      Self::build_mobile_session_init_script(
+        account.timezone.as_deref(),
+        self.auto_approve.load(Ordering::SeqCst),
+      )
+    };
     let payload = crate::platform::mobile::OpenMobileAccountPayload {
       provider_id: account.provider_id.as_str().to_string(),
       provider_name: spec.info.short_name,
@@ -3823,7 +3828,7 @@ impl SessionManager {
       proxy_url: resolved_mobile_proxy,
       timezone: account.timezone.clone(),
       timezone_init_script,
-      desktop_bridge_script,
+      desktop_bridge_script: if account.provider_id.is_perplexity() { None } else { desktop_bridge_script },
       switch_seq: expected_seq,
       view_instance_id,
       is_cold_start,
@@ -4218,6 +4223,13 @@ impl SessionManager {
               .trigger_muse_external_google_oauth_mobile(&app_muse, ak, view_instance_id, oauth_url)
               .await;
           });
+        } else if ak.provider_id.is_perplexity() {
+          let snap = {
+            let mut locked = self.inner.lock().await;
+            locked.notice = Some(reason);
+            Self::snapshot_from_locked(&locked)
+          };
+          self.emit_snapshot(app, &snap);
         } else if url
           .as_deref()
           .and_then(|raw| Url::parse(raw).ok())
@@ -4785,6 +4797,7 @@ impl SessionManager {
     view_instance_id: u64,
     probe_notify: Arc<tokio::sync::Notify>,
   ) {
+    if key.provider_id.is_perplexity() { return; }
     let mgr = Arc::clone(self);
     tauri::async_runtime::spawn(async move {
       let mut tick_count: u32 = 0;
@@ -5290,7 +5303,7 @@ impl SessionManager {
     key: &AccountKey,
     view_instance_id: u64,
   ) -> Option<ManagerSnapshot> {
-    if key.provider_id.is_custom() || !Self::is_view_instance_valid(locked, key, view_instance_id) {
+    if key.provider_id.is_custom() || key.provider_id.is_perplexity() || !Self::is_view_instance_valid(locked, key, view_instance_id) {
       return None;
     }
 
@@ -5375,7 +5388,7 @@ impl SessionManager {
     key: &AccountKey,
     summary: platform::CookieExpirySummary,
   ) {
-    if key.provider_id.is_custom() {
+    if key.provider_id.is_custom() || key.provider_id.is_perplexity() {
       return;
     }
     self.invalidate_windows_protocol_cookie_cache(key);
@@ -5424,7 +5437,7 @@ impl SessionManager {
     key: AccountKey,
     force: bool,
   ) {
-    if key.provider_id.is_custom() {
+    if key.provider_id.is_custom() || key.provider_id.is_perplexity() {
       return;
     }
     const COOKIE_CHECK_COOLDOWN_MS: u64 = 10 * 60 * 1000;
@@ -5513,7 +5526,7 @@ impl SessionManager {
     quota_pct_opt: Option<u8>,
     quota_detail_opt: Option<QuotaDetail>,
   ) -> (Option<ManagerSnapshot>, bool, bool, Option<String>, bool) {
-    if !Self::is_view_instance_valid(locked, key, view_instance_id) {
+    if key.provider_id.is_perplexity() || !Self::is_view_instance_valid(locked, key, view_instance_id) {
       return (None, false, false, None, false);
     }
 

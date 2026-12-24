@@ -1599,8 +1599,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   }
 
   private func updateFloatingBallAppearance() {
-    // Keep the native glass material. A contrast backing/ring and a real
-    // glyph remain legible even over a white or similarly colored web page.
+    // Keep a clear glass sphere with a visible contrast ring in both themes.
     let style = AccountSessionAppearance.style
     let dark = style == .dark || (style == .unspecified && traitCollection.userInterfaceStyle == .dark)
     var config: UIButton.Configuration
@@ -1612,7 +1611,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       config.background.cornerRadius = floatingBallDiameter / 2
     }
     config.cornerStyle = .capsule
-    config.image = UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .bold))
+    config.image = nil
     config.contentInsets = .zero
     config.baseForegroundColor = dark ? .white : UIColor(red: 0.09, green: 0.22, blue: 0.35, alpha: 1)
     floatingBall.configuration = config
@@ -1741,9 +1740,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
     config.userContentController.add(WeakScriptMessageProxy(self), name: "diehaoDesktop")
     config.userContentController.add(WeakScriptMessageProxy(self), name: "maamDownload")
-    config.userContentController.addUserScript(
-      WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-    )
+    if spec.providerId != "perplexity" {
+      config.userContentController.addUserScript(
+        WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+      )
+    }
     config.userContentController.addUserScript(
       WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     )
@@ -1830,8 +1831,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       }
     }
 
-    probeTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in
-      self?.runProbeTick()
+    if spec.providerId != "perplexity" {
+      probeTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in self?.runProbeTick() }
     }
   }
 
@@ -2139,7 +2140,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     resumePresenter = nil
     showWindowControls(expanded:false)
     probeTimer?.invalidate()
-    probeTimer = Timer.scheduledTimer(withTimeInterval:1.1,repeats:true) { [weak self] _ in self?.runProbeTick() }
+    if currentSpec.providerId != "perplexity" {
+      probeTimer = Timer.scheduledTimer(withTimeInterval:1.1,repeats:true) { [weak self] _ in self?.runProbeTick() }
+    }
     host.present(self,animated:false)
     return true
   }
@@ -2268,6 +2271,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       return
     }
     if AccountSessionCoordinator.shared.isGoogleOAuthHost(url) && !currentSpec.allowedHosts.contains("*") {
+      if currentSpec.providerId == "perplexity" {
+        if webView === popupWebView { closePopupWebView() }
+        showPerplexityLoginHint()
+        decisionHandler(.cancel)
+        return
+      }
       if currentSpec.providerId != "muse" {
         if webView === popupWebView {
           closePopupWebView()
@@ -2817,6 +2826,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
        AccountSessionCoordinator.shared.isGoogleOAuthHost(target),
        !currentSpec.allowedHosts.contains("*"),
        currentSpec.providerId != "muse" {
+      if currentSpec.providerId == "perplexity" {
+        showPerplexityLoginHint()
+        return nil
+      }
       AccountSessionCoordinator.shared.emitExternalAuthUnavailable(
         spec: currentSpec,
         reason: AccountSessionLanguage.text(
@@ -2838,9 +2851,11 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if !sharesMainContentController {
       configuration.userContentController.removeScriptMessageHandler(forName: "maamDownload")
       configuration.userContentController.add(WeakScriptMessageProxy(self), name: "maamDownload")
-      configuration.userContentController.addUserScript(
-        WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
-      )
+      if currentSpec.providerId != "perplexity" {
+        configuration.userContentController.addUserScript(
+          WKUserScript(source: Self.hookInitScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+      }
       configuration.userContentController.addUserScript(
         WKUserScript(source: Self.downloadBridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
       )
@@ -2896,8 +2911,16 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
   }
 
+  private func showPerplexityLoginHint() {
+    guard presentedViewController == nil else { return }
+    let alert = UIAlertController(title: "Perplexity", message: AccountSessionLanguage.text("内置窗口请使用官网邮箱登录。Google 授权暂不支持。", "Use Perplexity’s email sign-in in this window. Google sign-in is not supported here."), preferredStyle: .alert)
+    alert.addAction(UIAlertAction(title: AccountSessionLanguage.text("知道了", "OK"), style: .default))
+    present(alert, animated: true)
+  }
+
   private func runProbeTick() {
     let spec = currentSpec
+    guard spec.providerId != "perplexity" else { return }
     guard AccountSessionCoordinator.shared.isCurrent(spec.switchSeq, spec.viewInstanceId) else {
       return
     }
