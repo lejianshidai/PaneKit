@@ -246,6 +246,13 @@ final class AccountSessionCoordinator {
     lock.unlock()
   }
 
+  @MainActor func applyUiAppearance() {
+    lock.lock()
+    let vc = controllerRef
+    lock.unlock()
+    vc?.applyUiAppearance()
+  }
+
   func attachController(_ vc: AccountWebViewController) {
     lock.lock()
     controllerRef = vc
@@ -557,7 +564,7 @@ private final class PaneLoadingGlyph: UIView {
     }
     let sheen = CAGradientLayer()
     sheen.frame = CGRect(x:-46,y:0,width:42,height:43)
-    sheen.colors = [UIColor.clear.cgColor, UIColor.label.withAlphaComponent(0.085).cgColor, UIColor.clear.cgColor]
+    sheen.colors = [UIColor.clear.cgColor, UIColor.label.resolvedColor(with: traitCollection).withAlphaComponent(0.085).cgColor, UIColor.clear.cgColor]
     sheen.startPoint = CGPoint(x:0,y:0.4)
     sheen.endPoint = CGPoint(x:1,y:0.6)
     sheen.name = "pk-sheen"
@@ -592,8 +599,13 @@ final class PaneWindowLoadingCover: UIView {
   private static var bridgeID = UUID()
   private static var observedSwitch = false
 
+  static func refreshAppearance() {
+    bridge?.overrideUserInterfaceStyle = AccountSessionAppearance.style
+  }
+
   init() {
     super.init(frame: .zero)
+    overrideUserInterfaceStyle = AccountSessionAppearance.style
     backgroundColor = .secondarySystemBackground
     accessibilityViewIsModal = true
     caption.text = AccountSessionLanguage.text("正在打开窗口", "Opening window")
@@ -657,7 +669,7 @@ final class PaneWindowLoadingCover: UIView {
     bridgeID = id
     observedSwitch = false
     let cover = PaneWindowLoadingCover()
-    cover.overrideUserInterfaceStyle = style
+    cover.overrideUserInterfaceStyle = AccountSessionAppearance.style == .unspecified ? style : AccountSessionAppearance.style
     cover.frame = window.bounds
     cover.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     window.addSubview(cover)
@@ -1239,8 +1251,27 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     fatalError("init(coder:) has not been implemented")
   }
 
+  func applyUiAppearance() {
+    let style = AccountSessionAppearance.style
+    overrideUserInterfaceStyle = style
+    if isViewLoaded {
+      view.backgroundColor = UIColor.systemBackground
+      contentContainer.backgroundColor = UIColor.systemBackground
+      windowLoadingCover?.overrideUserInterfaceStyle = style
+      setNeedsStatusBarAppearanceUpdate()
+    }
+  }
+
+  override var preferredStatusBarStyle: UIStatusBarStyle {
+    let selected = AccountSessionAppearance.style
+    if selected == .dark { return .lightContent }
+    if selected == .light { return .darkContent }
+    return .default
+  }
+
   override func viewDidLoad() {
     super.viewDidLoad()
+    applyUiAppearance()
     setupUI()
     let accountSwitcherGesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleAccountSwitcherSwipe(_:)))
     accountSwitcherGesture.edges = .right
@@ -1250,6 +1281,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    applyUiAppearance()
     PaneWindowLoadingCover.finishBridge(animated: false)
     if pendingDismiss {
       pendingDismiss = false

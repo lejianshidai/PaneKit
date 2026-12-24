@@ -708,3 +708,248 @@
 :root[data-platform="ios"] .wx-mobile .pk-settings-list button.yc-row strong {
   overflow-wrap:anywhere; min-width:0;
 }
+
+/* iPhone form-control baseline: native WebKit select text was clipping when
+   the fixed desktop input height and iOS vertical padding were combined.
+   Keep a full-height content box and make labels/segmented controls reflow. */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) {
+  -webkit-text-size-adjust:100%;
+  text-size-adjust:100%;
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) select:not([multiple]):not([size]) {
+  -webkit-appearance:none;
+  appearance:none;
+  display:block;
+  box-sizing:border-box;
+  min-height:48px;
+  height:48px;
+  max-height:none;
+  max-width:100%;
+  min-width:0;
+  font-size:16px;
+  line-height:normal;
+  padding:0 38px 0 12px;
+  color:var(--ios-label);
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23858a93' stroke-width='1.7' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position:right 12px center;
+  background-size:16px 16px;
+  background-repeat:no-repeat;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  vertical-align:middle;
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) input.modal-input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]) {
+  box-sizing:border-box;min-height:48px;height:48px;max-height:none;min-width:0;
+  font-size:16px;line-height:normal;padding:0 12px;
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) textarea.modal-textarea {
+  min-width:0;max-width:100%;line-height:1.5;min-height:80px;padding:12px;font-size:16px;resize:vertical;
+}
+:root[data-platform="ios"] .wx-mobile .modal-card .setting-row:has(> select.setting-select) {
+  display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:8px;
+}
+:root[data-platform="ios"] .wx-mobile .modal-card .setting-row:has(> select.setting-select) > .setting-label {
+  min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45;
+}
+:root[data-platform="ios"] .wx-mobile .modal-card .setting-row > select.setting-select {
+  width:100%;max-width:100%;min-width:0;flex:none;justify-self:stretch;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .setting-row > select.setting-select {
+  width:100%;max-width:100%;flex:none;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .appearance-row-head {
+  min-width:0;align-items:flex-start;flex-wrap:wrap;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .appearance-row-head > div:first-child {
+  min-width:0;max-width:100%;flex:1 1 100%;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .appearance-row-head > .appearance-seg {
+  display:flex;box-sizing:border-box;min-width:0;width:100%;max-width:100%;flex:0 1 100%;gap:4px;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .appearance-seg-btn {
+  min-width:0;flex:1 1 0;min-height:44px;height:auto;padding:8px 6px;
+  line-height:1.35;white-space:normal;word-break:normal;overflow-wrap:break-word;
+  display:flex;align-items:center;justify-content:center;text-align:center;
+}
+:root[data-platform="ios"] .wx-mobile .modal-card :is(.appearance-title,.appearance-sub,.setting-label,.setting-field-head) {
+  min-width:0;max-width:100%;overflow-wrap:break-word;word-break:normal;line-height:1.45;
+}
+:root[data-platform="ios"] .wx-mobile .modal-card .modal-footer .btn {
+  min-width:0;max-width:100%;height:auto;line-height:1.35;
+  white-space:normal;overflow-wrap:break-word;text-align:center;
+}
+/* All six settings destinations stay visible without horizontal hunting. */
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-tabs {
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;
+  border-radius:16px;overflow:hidden;align-items:stretch;
+}
+:root[data-platform="ios"] .wx-mobile .settings-modal-card .settings-tab-btn {
+  min-width:0;min-height:40px;height:auto;line-height:1.25;padding:7px 5px;
+  border-radius:12px;white-space:normal;word-break:normal;overflow-wrap:break-word;
+}
+
+/* Dedicated mobile quota dashboard, independent of the desktop table. */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .pk-quota-dashboard {
+  display:flex;flex-direction:column;gap:10px;overflow:hidden;min-width:0;width:100%;height:min(90dvh,100%);max-height:100%;
+  padding-bottom:0;
+}
+:root[data-platform="ios"] .wx-mobile .pk-quota-dashboard > .pk-quota-header {
+  display:grid;grid-template-columns:minmax(0,1fr) 44px 44px;align-items:center;gap:8px;flex:0 0 auto;
+  padding:0 0 4px;min-width:0;
+}
+.pk-quota-header .modal-title {margin:0;min-width:0;overflow-wrap:anywhere}
+.pk-quota-header .pk-quota-refresh {
+  width:44px;height:44px;min-width:44px;border-radius:50%;border:0;background:var(--ios-blue-fill);color:var(--ios-blue);
+  display:grid;place-items:center;padding:0;cursor:pointer;
+}
+.pk-quota-refresh svg {width:21px;height:21px}
+.pk-quota-header .pk-quota-refresh:disabled {opacity:.65}
+:root[data-platform="ios"] .wx-mobile .pk-quota-dashboard > .pk-quota-scroll {
+  flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;
+  gap:12px;padding:0 0 calc(16px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain;
+}
+.pk-quota-scroll>* {flex-shrink:0;min-width:0}
+.pk-quota-overview {background:var(--ios-paper);border-radius:18px;padding:14px 14px 12px;min-width:0}
+.pk-quota-summary-grid {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:start}
+.pk-quota-available,.pk-quota-stat {min-width:0;display:flex;flex-direction:column;gap:3px}
+.pk-quota-summary-grid span {font-size:12px;color:var(--ios-secondary);line-height:1.3;overflow-wrap:break-word}
+.pk-quota-available strong {font-size:29px;color:var(--ios-green);font-weight:760;line-height:1.1;font-variant-numeric:tabular-nums}
+.pk-quota-available small {font-size:14px;color:var(--ios-secondary);font-weight:500}
+.pk-quota-stat {padding-left:9px;border-left:1px solid var(--ios-separator)}
+.pk-quota-stat strong {font-size:24px;font-weight:700;line-height:1.15;color:var(--ios-label);font-variant-numeric:tabular-nums}
+.pk-quota-stat.warn strong {color:var(--ios-red)}
+.pk-quota-track {height:6px;background:var(--ios-fill);border-radius:999px;overflow:hidden;min-width:0}
+.pk-quota-track i {height:100%;display:block;border-radius:999px;background:var(--ios-blue)}
+.pk-quota-track.availability {margin-top:12px;height:5px}
+.pk-quota-track.availability i {background:var(--ios-green)}
+.pk-quota-filter {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:8px;align-items:center;min-width:0}
+.pk-dash-segment {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;gap:2px;min-width:0;border-radius:13px;background:var(--ios-fill)}
+.pk-dash-filter-btn {min-width:0;min-height:42px;border:0;border-radius:10px;background:transparent;color:var(--ios-secondary);font-size:13px;font-weight:550;line-height:1.25;padding:4px 3px;white-space:normal;overflow-wrap:break-word;cursor:pointer}
+.pk-dash-filter-btn.active {background:var(--ios-paper);color:var(--ios-blue);box-shadow:0 1px 3px #0001;font-weight:650}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) select.pk-quota-platform {
+  width:100%;min-width:0;height:48px;min-height:48px;border:1px solid var(--ios-separator);border-radius:13px;
+  background-color:var(--ios-paper);font-size:15px;
+}
+.pk-quota-list {display:flex;flex-direction:column;gap:10px;min-width:0}
+.pk-quota-card {position:relative;display:flex;flex-direction:column;gap:9px;min-width:0;padding:12px;border-radius:16px;background:var(--ios-paper);color:var(--ios-label)}
+.pk-quota-account-head {display:flex;justify-content:space-between;align-items:center;padding-right:39px;gap:7px;min-width:0;min-height:35px}
+.pk-quota-ident {display:flex;align-items:center;min-width:0;gap:7px;flex:1;flex-wrap:wrap}
+.pk-quota-ident strong {min-width:0;max-width:100%;font-size:15px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
+.pk-quota-brand {background:var(--ios-fill);color:var(--ios-secondary);border-radius:6px;padding:3px 6px;max-width:100%;min-width:0;font-size:11px;font-weight:600;overflow-wrap:anywhere;line-height:1.15}
+.pk-quota-status {flex:none;min-width:0;max-width:42%;font-size:11.5px;font-weight:600;line-height:1.25;padding:4px 7px;border-radius:999px;text-align:center;overflow-wrap:break-word}
+.pk-quota-status.ok {color:var(--ios-green);background:color-mix(in srgb,var(--ios-green) 12%,transparent)}
+.pk-quota-status.warn {color:var(--ios-red);background:color-mix(in srgb,var(--ios-red) 11%,transparent)}
+.pk-quota-status.danger {color:var(--ios-red);background:color-mix(in srgb,var(--ios-red) 15%,transparent)}
+.pk-quota-status.muted {color:var(--ios-secondary);background:var(--ios-fill)}
+.pk-quota-meter {display:flex;flex-direction:column;gap:6px;min-width:0}
+.pk-quota-meter-head,.pk-quota-no-data {display:flex;justify-content:space-between;align-items:baseline;gap:10px;min-width:0}
+.pk-quota-meter-head span,.pk-quota-no-data span {min-width:0;max-width:62%;font-size:12px;color:var(--ios-secondary);overflow-wrap:break-word}
+.pk-quota-meter-head strong,.pk-quota-no-data strong {min-width:0;max-width:75%;text-align:right;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.pk-quota-meter.warn .pk-quota-track i {background:#f5a623}
+.pk-quota-meter.danger .pk-quota-track i {background:var(--ios-red)}
+.pk-quota-no-data strong {color:var(--ios-secondary);font-weight:500}
+.pk-quota-footer {display:flex;gap:10px;justify-content:space-between;align-items:center;min-width:0}
+.pk-quota-meta {display:flex;flex-direction:column;gap:2px;min-width:0;flex:1;color:var(--ios-secondary);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.pk-quota-meta .warn,.pk-quota-issue {color:var(--ios-red)}
+.pk-quota-issue {font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.pk-quota-switch {min-height:44px;min-width:72px;flex:0 0 auto;max-width:48%;border:0;border-radius:12px;padding:7px 10px;background:var(--ios-blue-fill);color:var(--ios-blue);font-size:14px;font-weight:650;line-height:1.3;cursor:pointer;white-space:normal;overflow-wrap:break-word}
+.pk-quota-more:not([open]) {height:0;margin-top:-9px}
+.pk-quota-more summary {position:absolute;top:8px;right:7px;width:40px;height:40px;display:grid;place-items:center;list-style:none;border-radius:10px;color:var(--ios-secondary);cursor:pointer}
+.pk-quota-more summary::-webkit-details-marker {display:none}
+.pk-quota-more summary svg {width:20px;height:20px}
+.pk-quota-more[open] summary {background:var(--ios-fill);color:var(--ios-label)}
+.pk-quota-detail {display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--ios-separator);padding-top:10px;min-width:0}
+.pk-quota-detail p {margin:0;font-size:12px;color:var(--ios-secondary);line-height:1.4;overflow-wrap:anywhere}
+.pk-quota-detail .btn {width:100%;min-height:44px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.pk-quota-empty {padding:24px 12px;text-align:center;background:var(--ios-paper);border-radius:16px;color:var(--ios-secondary);font-size:14px}
+@media(max-width:360px) {
+  .pk-quota-filter {grid-template-columns:minmax(0,1fr)}
+  .pk-quota-summary-grid {gap:4px}
+  .pk-quota-stat {padding-left:6px}
+  .pk-quota-summary-grid span {font-size:11px}
+}
+/* Form controls must never expand a checkbox to the full input width. */
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-check-row {
+  display:flex;align-items:center;gap:10px;min-width:0;max-width:100%;min-height:44px;line-height:1.4;flex-wrap:nowrap;cursor:pointer;
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-check-row > input[type="checkbox"] {
+  width:22px!important;height:22px!important;min-width:22px;min-height:22px;max-width:22px;flex:0 0 22px;margin:0;
+}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-check-row > span {
+  flex:1 1 auto;min-width:0;max-width:100%;line-height:1.4;white-space:normal;overflow-wrap:break-word;font-size:14px;
+}
+.pk-ext-agents-card .pk-ext-field {display:flex;flex-direction:column;gap:5px;width:100%;min-width:0}
+.pk-ext-agents-card .pk-ext-field > label {font-size:13px;font-weight:600;color:var(--ios-label);line-height:1.4}
+.pk-ext-agents-card .pk-ext-field small {font-size:12px;color:var(--ios-secondary);line-height:1.4;overflow-wrap:anywhere}
+.pk-ext-agents-card .ext-model-row {display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0;gap:8px}
+.pk-ext-agents-card .ext-model-row .mini-btn {min-height:44px;border-radius:11px;white-space:normal;max-width:110px!important;line-height:1.25}
+.pk-ext-agents-card .ext-form-head {display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.pk-ext-agents-card .ext-kind-switch {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;border-radius:12px;background:var(--ios-fill)}
+.pk-ext-agents-card .ext-kind-switch .mini-btn {min-height:42px;border:0;border-radius:9px;background:transparent;color:var(--ios-secondary);white-space:normal;line-height:1.35}
+.pk-ext-agents-card .ext-kind-switch .mini-btn.primary-text {background:var(--ios-paper);color:var(--ios-blue)}
+.pk-ext-agents-card .ext-caps-row {display:flex;flex-direction:column;align-items:stretch;gap:4px}
+.pk-ext-agents-card .ext-cap-check {width:100%;box-sizing:border-box}
+.pk-ext-agents-card .skill-editor-actions {display:flex;flex-wrap:wrap;gap:8px}
+.pk-ext-agents-card .skill-editor-actions .mini-btn {min-height:44px;flex:1 1 110px;border-radius:12px;white-space:normal;line-height:1.35}
+.pk-ext-agents-card .skill-presets-row {display:flex;flex-wrap:wrap;gap:6px;min-width:0}
+.pk-ext-agents-card .skill-presets-label {flex:1 0 100%;font-size:13px;color:var(--ios-secondary)}
+.pk-ext-agents-card .skill-presets-row .mini-btn {min-height:40px;white-space:normal;line-height:1.2;border-radius:12px}
+.pk-ext-agents-card .ext-agent-card {min-width:0;flex-wrap:wrap}
+.pk-ext-agents-card .ext-agent-card .ext-agent-main {min-width:0;flex:1 1 100%}
+.pk-ext-agents-card .ext-agent-card :is(.ext-agent-name,.ext-agent-sub) {white-space:normal;overflow-wrap:anywhere}
+/* Standard iOS sheet drag handle. Explicit confirmation sheets remain click-only. */
+:root[data-platform="ios"] .wx-mobile .modal-card.pk-sheet-can-dismiss {position:relative;transition:transform .2s ease-out}
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card.pk-sheet-can-dismiss::before,
+:root[data-platform="ios"] .wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card.pk-sheet-explicit::before {display:none}
+.pk-sheet-grabber {
+  position:absolute;z-index:10;top:0;left:50%;width:110px;height:22px;transform:translateX(-50%);
+  padding:0;display:grid;place-items:center;touch-action:none;cursor:grab;background:transparent;border:0;border-radius:8px;
+}
+.pk-sheet-grabber::before {content:"";width:38px;height:4px;border-radius:99px;background:var(--ios-secondary);opacity:.48}
+.pk-sheet-can-dismiss .modal-title {touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+:root[data-platform="ios"] .wx-mobile .modal-card.pk-sheet-dragging {
+  transform:translate3d(0,var(--pk-sheet-offset,0px),0)!important;transition:none!important;animation:none!important;will-change:transform;
+}
+.pk-sheet-drag-notice {position:absolute;z-index:20;top:26px;left:12px;right:12px;line-height:1.4;padding:10px 12px;border-radius:12px;box-shadow:0 3px 12px #0002;background:var(--ios-paper);color:var(--ios-label);border:1px solid var(--ios-separator);font-size:13px;text-align:center;overflow-wrap:anywhere}
+.pk-ext-agents-card .skill-presets-row .skill-preset-chip {min-height:40px;white-space:normal;line-height:1.2;border-radius:12px}
+/* Chat-first group composer: controls are available on demand, no duplicate
+   live Stop button, and no permanent scrolling row of account email chips. */
+:root[data-platform="ios"] .wx-mobile .group-composer.pk-ios-group-composer {
+  margin:2px 8px max(6px,env(safe-area-inset-bottom,0px));padding:6px 8px;gap:4px;border-radius:22px;
+}
+.pk-ios-group-composer #group-live-status-slot:empty {display:none}
+.pk-ios-group-composer .group-round-status-bar.compact {padding:2px 0;gap:4px;min-height:0;background:transparent;border:0}
+.pk-ios-group-composer .group-round-toggle {gap:5px;min-height:34px;flex-wrap:wrap}
+.pk-ios-group-composer .group-round-label {font-size:12px;line-height:1.3}
+.pk-ios-group-composer .group-round-ops .wx-toolbar-chip {min-height:34px;line-height:1.2;padding:5px 10px;font-size:12px}
+.pk-group-compact-toolbar {display:grid;grid-template-columns:minmax(64px,.85fr) minmax(76px,1.15fr) repeat(3,38px);gap:4px;align-items:center;min-width:0}
+.pk-group-pill {min-width:0;display:flex;align-items:center;justify-content:space-between;gap:3px;min-height:40px;padding:4px 6px;border:0;border-radius:12px;background:var(--ios-fill);color:var(--ios-secondary);font-size:12px;line-height:1.3;cursor:pointer}
+.pk-group-pill.active {background:var(--ios-blue-fill);color:var(--ios-blue)}
+.pk-group-pill span:first-child {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-group-icon {width:38px;height:40px;min-width:0;border:0;background:transparent;color:var(--ios-blue);padding:0;display:grid;place-items:center;border-radius:10px;font-size:23px;cursor:pointer}
+.pk-group-icon:disabled {opacity:.4}
+.pk-group-icon svg {width:18px;height:18px}
+.pk-group-picker {display:flex;flex-direction:column;gap:8px;max-height:min(36dvh,210px);overflow:auto;overscroll-behavior:contain;padding:8px;background:var(--ios-paper);border-radius:14px;min-width:0}
+.pk-group-picker-head {display:flex;gap:6px;align-items:center;justify-content:space-between;min-width:0}
+.pk-group-picker-head strong {min-width:0;font-size:12px;line-height:1.3;overflow-wrap:anywhere;color:var(--ios-secondary)}
+.pk-group-picker-head .pk-group-icon {flex:0 0 38px;height:32px}
+.pk-group-mode-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;min-width:0}
+.pk-group-picker :is(.workflow-mode-btn,.workflow-hop-btn,.group-target-chip) {min-height:36px;height:auto;padding:7px 9px;white-space:normal;line-height:1.25;overflow-wrap:anywhere;max-width:100%;min-width:0}
+.pk-group-picker .workflow-hops-group {flex-wrap:wrap}
+.pk-group-picker .group-hops-input {min-height:36px;font-size:15px}
+:root[data-platform="ios"] .wx-mobile .pk-target-picker .group-target-chips.grouped,
+:root[data-platform="ios"] .wx-mobile .pk-target-picker .target-category-group,
+:root[data-platform="ios"] .wx-mobile .pk-target-picker .target-category-items {display:flex;flex-wrap:wrap;overflow:visible;min-width:0;max-width:100%;gap:5px}
+.pk-target-picker .group-target-chip {flex-shrink:1}
+:root[data-platform="ios"] .wx-mobile .pk-ios-group-composer .group-input-row {
+  display:grid;grid-template-columns:minmax(0,1fr) 58px;gap:6px;align-items:end;
+}
+:root[data-platform="ios"] .wx-mobile .pk-ios-group-composer .group-input-row > .composer-input-box {grid-column:1;grid-row:1;width:100%;min-width:0;padding:1px 4px;min-height:44px;border-radius:18px}
+:root[data-platform="ios"] .wx-mobile .pk-ios-group-composer .group-input-row > .group-send-btn {grid-column:2;grid-row:1;min-width:0;width:58px;min-height:44px;height:auto;padding:5px 6px;border-radius:16px;line-height:1.2;font-size:14px}
+:root[data-platform="ios"] .wx-mobile .pk-ios-group-composer .group-chat-input {min-height:42px;max-height:108px;padding:9px 10px;font-size:16px;line-height:22px}
+.pk-group-longpress {-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y}
+.pk-group-actions-sheet .btn {width:100%;min-height:44px;border-radius:13px}
+@media(max-width:360px){
+  .pk-group-compact-toolbar {grid-template-columns:minmax(55px,.8fr) minmax(72px,1.2fr) repeat(3,36px);gap:3px}
+  .pk-group-icon {width:36px}
+}

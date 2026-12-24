@@ -558,6 +558,7 @@ type ModalMode =
       orderDraft: string[];
       hiddenDraft: string[];
     }
+  | { kind: "group-actions"; group: GroupChatRecord }
   | { kind: "delete-group"; group: GroupChatRecord }
   | { kind: "notes-mobile"; query: string }
   | {
@@ -3638,6 +3639,7 @@ function computeDesktopSplitLayout(): {
   return { effectiveListVisible, rightExtra, maxAllowed, minPaneW, splitWidth };
 }
 let groupTargetPopoverOpen = false;
+let iosGroupWorkflowOpen = false;
 const groupTaskSummaryExpanded: Record<string, boolean> = {};
 let groupStoppingId = "";
 type DesktopChatSortMode = "manual" | "recent";
@@ -4001,6 +4003,7 @@ let modalOverlayScrollTop = 0;
 let groupMemberPickerScrollTop = 0;
 let modalCardScrollTop = 0;
 let lastRenderedModalKind: ModalMode["kind"] = "none";
+let iosSheetDirty = false;
 let modalInnerScrollTops: Record<string, number> = {};
 const MODAL_INNER_SCROLL_SELECTORS = [
   ".group-member-picker",
@@ -4011,6 +4014,7 @@ const MODAL_INNER_SCROLL_SELECTORS = [
   ".note-preview-box",
   ".group-knowledge-body",
   ".settings-tab-body",
+  ".pk-quota-scroll",
   ".welfare-modal-scroll",
 ];
 
@@ -9829,6 +9833,7 @@ async function setModal(
     cueDirectSending = false;
   }
   if (next.kind !== prevKind) {
+    iosSheetDirty = false;
     if (prevKind === "settings" && modal.kind === "settings" && next.kind !== "settings") {
       imQrPollSeq += 1;
       stopImStatusPolling();
@@ -10107,7 +10112,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作"];
+    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -13607,15 +13612,17 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         `
         : "";
 
+    const iosForm = state.platform === "ios";
+    const field = (id: string, label: string, content: string, hint = "") => iosForm ? `<div class="pk-ext-field"><label for="${id}">${tHtml(label)}</label>${content}${hint ? `<small>${tHtml(hint)}</small>` : ""}</div>` : content;
     const fieldsHtml =
       eModal.formKind === "openai_api"
         ? `
-          <input id="ext-agent-url-input" class="modal-input" maxlength="260" placeholder="${tHtml("Base URL（例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1）")}" value="${escapeHtml(eModal.baseUrlDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-key-input" class="modal-input" maxlength="512" type="password" placeholder="${tHtml("API Key（本机 Ollama 可留空）")}" value="${escapeHtml(eModal.apiKeyDraft)}" ${saving ? "disabled" : ""} />
-          <div class="ext-model-row">
-            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${tHtml("模型名称（例如 gpt-4o / deepseek-chat / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
+          ${field("ext-agent-url-input","接口地址",`<input id="ext-agent-url-input" class="modal-input" maxlength="260" placeholder="${iosForm ? "https://api.example.com/v1" : tHtml("Base URL（例如 https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1）")}" value="${escapeHtml(eModal.baseUrlDraft)}" ${saving ? "disabled" : ""} />`)}
+          ${field("ext-agent-key-input","API Key",`<input id="ext-agent-key-input" class="modal-input" maxlength="512" type="password" placeholder="${iosForm ? tHtml("输入密钥") : tHtml("API Key（本机 Ollama 可留空）")}" value="${escapeHtml(eModal.apiKeyDraft)}" ${saving ? "disabled" : ""} />`, "本机 Ollama 可留空")}
+          ${field("ext-agent-model-input","模型名称",`<div class="ext-model-row">
+            <input id="ext-agent-model-input" class="modal-input" maxlength="120" placeholder="${iosForm ? "gpt-4o" : tHtml("模型名称（例如 gpt-4o / deepseek-chat / qwen2.5:14b）")}" value="${escapeHtml(eModal.modelDraft)}" ${saving ? "disabled" : ""} />
             <button id="ext-agent-fetch-models-btn" class="mini-btn" type="button" ${saving || fetchingModels ? "disabled" : ""}>${fetchingModels ? t("拉取中...") : t("拉取模型")}</button>
-          </div>
+          </div>`)}
           ${modelOptionsHtml}
           <div class="ext-caps-row">
             <label class="modal-check-row ext-cap-check">
@@ -13631,14 +13638,14 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           </div>
         `
         : `
-          <input id="ext-agent-cmd-input" class="modal-input" maxlength="260" placeholder="${tHtml("CLI 命令（例如 claude / codex / gemini）")}" value="${escapeHtml(eModal.commandDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-args-input" class="modal-input" maxlength="400" placeholder="${tHtml("命令参数，空格分隔（例如 -p 或 exec {prompt}；无 {prompt} 时走 stdin）")}" value="${escapeHtml(eModal.argsDraft)}" ${saving ? "disabled" : ""} />
-          <input id="ext-agent-workdir-input" class="modal-input" maxlength="260" placeholder="${tHtml("工作目录（选填，例如 /Users/name/project）")}" value="${escapeHtml(eModal.workdirDraft)}" ${saving ? "disabled" : ""} />
+          ${field("ext-agent-cmd-input","CLI 命令",`<input id="ext-agent-cmd-input" class="modal-input" maxlength="260" placeholder="${iosForm ? "claude / codex" : tHtml("CLI 命令（例如 claude / codex / gemini）")}" value="${escapeHtml(eModal.commandDraft)}" ${saving ? "disabled" : ""} />`)}
+          ${field("ext-agent-args-input","命令参数",`<input id="ext-agent-args-input" class="modal-input" maxlength="400" placeholder="${iosForm ? "-p" : tHtml("命令参数，空格分隔（例如 -p 或 exec {prompt}；无 {prompt} 时走 stdin）")}" value="${escapeHtml(eModal.argsDraft)}" ${saving ? "disabled" : ""} />`, "命令参数使用空格分隔")}
+          ${field("ext-agent-workdir-input","工作目录",`<input id="ext-agent-workdir-input" class="modal-input" maxlength="260" placeholder="${iosForm ? tHtml("选填") : tHtml("工作目录（选填，例如 /Users/name/project）")}" value="${escapeHtml(eModal.workdirDraft)}" ${saving ? "disabled" : ""} />`)}
         `;
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-        <div class="modal-card group-knowledge-modal-card">
+        <div class="modal-card group-knowledge-modal-card ${iosForm ? "pk-ext-agents-card" : ""}">
           <div class="modal-title">${tHtml("外部 API / 本地 CLI 成员")}</div>
           <div class="modal-desc">${tHtml("配置额外的 OpenAI 兼容接口或本地 CLI（如 Claude Code / Codex），与网页端账号混编入同一个群聊。")}</div>
           <div class="ext-agent-list">${listHtml}</div>
@@ -13654,7 +13661,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                 <button class="mini-btn ${eModal.formKind === "local_cli" ? "primary-text" : ""}" data-ext-kind="local_cli" type="button" ${saving ? "disabled" : ""}>${tHtml("本地 CLI")}</button>
               </div>
             </div>
-            <input id="ext-agent-name-input" class="modal-input" maxlength="40" placeholder="${tHtml("群聊显示名称（如：GPT-4o / Claude-Code / DeepSeek）")}" value="${escapeHtml(eModal.nameDraft)}" ${saving ? "disabled" : ""} />
+            ${field("ext-agent-name-input","群聊显示名称",`<input id="ext-agent-name-input" class="modal-input" maxlength="40" placeholder="${iosForm ? "GPT-4o" : tHtml("群聊显示名称（如：GPT-4o / Claude-Code / DeepSeek）")}" value="${escapeHtml(eModal.nameDraft)}" ${saving ? "disabled" : ""} />`)}
             ${fieldsHtml}
             <div class="skill-editor-actions">
               ${eModal.editingId ? `<button id="ext-agent-cancel-edit-btn" class="mini-btn" type="button" ${saving ? "disabled" : ""}>${tHtml("取消编辑")}</button>` : ""}
@@ -13668,6 +13675,10 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         </div>
       </div>
     `;
+  }
+  if (modal.kind === "group-actions") {
+    const group = modal.group;
+    return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true"><div class="modal-card pk-group-actions-sheet"><div class="modal-title">${escapeHtml(group.name)}</div><button class="btn" data-group-action-open="${escapeHtml(group.id)}" type="button">${tHtml("打开群聊")}</button><button class="btn" data-edit-group-id="${escapeHtml(group.id)}" type="button">${tHtml("编辑成员")}</button><button class="btn danger-outline" data-delete-group-id="${escapeHtml(group.id)}" type="button">${tHtml("删除群聊")}</button><button id="modal-cancel-btn" class="btn" type="button">${tHtml("取消")}</button></div></div>`;
   }
   if (modal.kind === "delete-group") {
     return `
@@ -14452,7 +14463,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
       const err = findAccountPageError(state, a);
       const ck = formatCookieExpiry(a);
       const isCustom = Boolean(provMap.get(a.providerId)?.isCustom || isCustomProviderId(a.providerId));
-      if ((isCustom || a.authState === "authenticated") && !err && pres.state !== "limited") {
+      if ((isCustom || a.authState === "authenticated") && !err && pres.state !== "limited" && (isCustom || ck?.tone !== "expired")) {
         availableCount += 1;
       } else {
         alertAccCount += 1;
@@ -14477,10 +14488,100 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         (!isCustom && Boolean(ck && (ck.tone === "critical" || ck.tone === "expired")));
       if (dModal.statusFilter === "alerts") return Boolean(hasIssue);
       if (dModal.statusFilter === "available") {
-        return (isCustom || a.authState === "authenticated") && !err && pres.state !== "limited";
+        return (isCustom || a.authState === "authenticated") && !err && pres.state !== "limited" && (isCustom || ck?.tone !== "expired");
       }
       return true;
     });
+
+    if (platform === "ios") {
+      const availablePct = Math.round(availableCount * 100 / Math.max(1, allAccs.length));
+      const activeProvider = dModal.providerFilter;
+      const providerOptions = enabledProvs.map(p =>
+        `<option value="${escapeHtml(p.id)}" ${activeProvider === p.id ? "selected" : ""}>${escapeHtml(localizeProviderShortName(p))}</option>`
+      ).join("");
+      const filterButton = (key: "all" | "available" | "alerts", label: string) =>
+        `<button class="pk-dash-filter-btn ${dModal.statusFilter === key ? "active" : ""}" data-dash-status="${key}" aria-pressed="${dModal.statusFilter === key}" type="button">${escapeHtml(label)}</button>`;
+      const cards = filteredAccs.map(acc => {
+        const prov = provMap.get(acc.providerId);
+        const pres = resolveAccountPresence(state, acc);
+        const err = findAccountPageError(state, acc);
+        const ck = formatCookieExpiry(acc);
+        const quotaState = resolveQuotaState(acc);
+        const custom = Boolean(prov?.isCustom || isCustomProviderId(acc.providerId));
+        const status = err ? {tone:"danger",label:t("状态异常")} :
+          !custom && acc.authState === "logged_out" ? {tone:"danger",label:t("已失效")} :
+          pres.state === "limited" ? {tone:"warn",label:t("已限额")} :
+          ck?.tone === "expired" ? {tone:"danger",label:t("登录已失效")} :
+          ck?.tone === "critical" ? {tone:"warn",label:t("登录临期")} :
+          pres.state === "unknown" ? {tone:"muted",label:t("待检测")} :
+          pres.state === "low" ? {tone:"warn",label:t("偏低")} :
+          {tone:"ok",label:custom ? t("免校验") : t("正常")};
+        const d = acc.quotaDetail;
+        const pct = (value: number | null | undefined) => typeof value === "number" && Number.isFinite(value)
+          ? Math.round(Math.max(0, Math.min(100, value))) : null;
+        const used = pct(d?.planUsedPercent) ?? (pct(acc.quotaPercent) !== null ? 100 - pct(acc.quotaPercent)! : null);
+        const extraUsed = pct(d?.extraUsedPercent);
+        const meter = (value: number, label: string, tone: string) =>
+          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(t("已用 {0}%",value))}</strong></div><div class="pk-quota-track" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><i style="width:${value}%"></i></div></div>`;
+        const quotaTone = quotaState.status === "critical" || (used ?? 0) >= 95 ? "danger" :
+          quotaState.status === "low" || (used ?? 0) >= 80 ? "warn" : "ok";
+        const quotaHtml = used !== null ? meter(used, d?.planLabel ? tBackend(d.planLabel) : t("额度"), quotaTone)
+          : `<div class="pk-quota-no-data"><span>${tHtml("额度")}</span><strong>${escapeHtml(acc.quotaText ? tBackend(acc.quotaText) : pres.state === "limited" ? t("已耗尽") : t("暂无额度数据"))}</strong></div>`;
+        const issue = alerts.find(al => al.acc.uuid === acc.uuid && al.acc.providerId === acc.providerId);
+        const statusLine = custom ? t("不校验") : ck?.shortText ?? (acc.authState === "logged_out" ? t("未登录") : acc.authState === "authenticated" ? t("有效期未知") : t("待检测"));
+        const resetLine = pres.resetText ? (/(重置|reset)/i.test(pres.resetText) ? pres.resetText : t("重置: {0}",pres.resetText)) : "";
+        const alias = escapeHtml(localizeAccountAlias(acc.alias));
+        const pid = escapeHtml(acc.providerId), uid = escapeHtml(acc.uuid);
+        return `<article class="pk-quota-card">
+          <div class="pk-quota-account-head">
+            <div class="pk-quota-ident"><span class="pk-quota-brand">${escapeHtml(prov ? localizeProviderShortName(prov) : acc.providerId)}</span><strong title="${alias}">${alias}</strong></div>
+            <span class="pk-quota-status ${status.tone}">${escapeHtml(status.label)}</span>
+          </div>
+          ${quotaHtml}
+          ${extraUsed !== null && d?.extraLabel ? meter(extraUsed,tBackend(d.extraLabel),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok") : ""}
+          ${issue ? `<div class="pk-quota-issue">${escapeHtml(issue.issueText)}</div>` : ""}
+          <div class="pk-quota-footer">
+            <div class="pk-quota-meta">${resetLine ? `<span>${escapeHtml(resetLine)}</span>` : ""}<span class="${ck?.tone === "expired" || ck?.tone === "critical" ? "warn" : ""}">${escapeHtml(statusLine)}</span></div>
+            <button class="pk-quota-switch" data-dash-switch-provider="${pid}" data-dash-switch-uuid="${uid}" type="button">${tHtml("切换")}</button>
+          </div>
+          <details class="pk-quota-more"><summary aria-label="${tHtml("更多操作")}" title="${tHtml("更多操作")}">${ICON_MORE_DOTS}</summary>
+            <div class="pk-quota-detail">
+              ${ck?.detailText ? `<p>${escapeHtml(ck.detailText)}</p>` : ""}
+              ${d?.extraLabel && extraUsed === null && d.extraValue ? `<p>${escapeHtml(tBackend(d.extraLabel))} · ${escapeHtml(tBackend(d.extraValue))}</p>` : ""}
+              ${issue?.replacement ? `<button class="btn" data-dash-switch-provider="${escapeHtml(issue.replacement.providerId)}" data-dash-switch-uuid="${escapeHtml(issue.replacement.uuid)}" type="button">${tHtml("一键切至「{0}」",escapeHtml(localizeAccountAlias(issue.replacement.alias)))}</button>` : ""}
+              <button class="btn danger-outline" data-provider-id="${pid}" data-remove-uuid="${uid}" type="button">${tHtml("移除")}</button>
+            </div>
+          </details>
+        </article>`;
+      }).join("");
+      return `
+        <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
+          <div class="modal-card dashboard-modal-card pk-quota-dashboard">
+            <header class="pk-quota-header">
+              <h2 class="modal-title">${tHtml("额度看板")}</h2>
+              <button id="dash-refresh-all-btn" class="pk-quota-refresh ${dModal.refreshingAll ? "spinning" : ""}" aria-label="${tHtml("刷新额度")}" title="${tHtml("刷新额度")}" type="button" ${dModal.refreshingAll ? "disabled" : ""}>${ICON_REFRESH}</button>
+              <button id="modal-cancel-btn" class="ghost-icon-btn modal-close-x" type="button" aria-label="${tHtml("关闭")}">${ICON_WIN_CLOSE}</button>
+            </header>
+            <div class="pk-quota-scroll">
+              <section class="pk-quota-overview" aria-label="${tHtml("账号总览")}">
+                <div class="pk-quota-summary-grid">
+                  <div class="pk-quota-available"><span>${tHtml("可用账号")}</span><div><strong>${availableCount}</strong><small> / ${allAccs.length}</small></div></div>
+                  <div class="pk-quota-stat ${alertAccCount ? "warn" : ""}"><span>${tHtml("限额 / 异常")}</span><strong>${alertAccCount}</strong></div>
+                  <div class="pk-quota-stat ${expiringCookieCount ? "warn" : ""}"><span>${tHtml("登录临期")}</span><strong>${expiringCookieCount}</strong></div>
+                </div>
+                <div class="pk-quota-track availability" role="img" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}"><i style="width:${availablePct}%"></i></div>
+              </section>
+              <div class="pk-quota-filter">
+                <div class="pk-dash-segment" role="group" aria-label="${tHtml("全部状态")}">
+                  ${filterButton("all",t("全部"))}${filterButton("available",t("可用"))}${filterButton("alerts",t("告警 {0}",alerts.length))}
+                </div>
+                <select class="pk-quota-platform" id="pk-dash-provider-select" aria-label="${tHtml("筛选平台")}"><option value="all" ${activeProvider==="all"?"selected":""}>${tHtml("全平台")}</option>${providerOptions}</select>
+              </div>
+              <div class="pk-quota-list" aria-label="${tHtml("账号列表")}">${cards || `<div class="pk-quota-empty">${tHtml("当前筛选条件下暂无账号。")}</div>`}</div>
+            </div>
+          </div>
+        </div>`;
+    }
 
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
@@ -18847,6 +18948,7 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
     const warnN = entries.filter((m) => m.status === "waiting_approval" || m.status === "needs_auth" || m.stageLabel === "已拦截空转").length;
     const errN = entries.filter((m) => m.status === "error").length;
     const doneN = entries.length - activeN - warnN - errN;
+    if(state.platform === "ios" && activeN===0 && warnN===0 && errN===0 && !groupRoundExpanded) return "";
     const parts = [
       activeN > 0 ? `<span class="group-round-sum active">${escapeHtml(t("{0} 进行中", activeN))}</span>` : "",
       warnN > 0 ? `<span class="group-round-sum warn">${escapeHtml(t("{0} 待确认", warnN))}</span>` : "",
@@ -18877,7 +18979,9 @@ function renderGroupRoundStatusBarHtml(state: ManagerSnapshot, group: GroupChatR
 }
 
 function renderGroupLiveStatusSlotHtml(state: ManagerSnapshot, group: GroupChatRecord): string {
-  return renderGroupTaskSummaryBarHtml(state, group) + renderGroupRoundStatusBarHtml(state, group);
+  const round = renderGroupRoundStatusBarHtml(state, group);
+  const fallback = state.platform === "ios" && !round ? renderGroupStopButtonHtml(group,true) : "";
+  return renderGroupTaskSummaryBarHtml(state, group) + (round || (fallback ? `<div class="group-round-status-bar compact"><span class="group-round-label">${tHtml("进行中")}</span><div class="group-round-ops">${fallback}</div></div>` : ""));
 }
 
 function renderGroupMessagesHtml(
@@ -19511,6 +19615,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                   <button id="group-edit-members-btn" class="btn" type="button">${tHtml("编辑成员")}</button>
                   <button id="group-export-md-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("导出")}</button>
                   <button id="group-clear-msgs-btn" class="btn" type="button" ${activeGroup.messages.length === 0 ? "disabled" : ""}>${tHtml("清空")}</button>
+                  ${state.platform === "ios" ? `<button class="btn danger-outline" data-delete-group-id="${escapeHtml(activeGroup.id)}" type="button">${tHtml("删除群聊")}</button>` : ""}
                 `
             }
           </div>
@@ -19534,7 +19639,7 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           : ""
       }
       <div class="group-messages" data-chat-scroll-key="group:${escapeHtml(activeGroup.id)}">${msgsHtml}</div>
-      <div class="group-composer ${!isMobile ? "wx-group-composer" : ""}">
+      <div class="group-composer ${!isMobile ? "wx-group-composer" : state.platform === "ios" ? "pk-ios-group-composer" : ""}">
         <div id="group-live-status-slot">${renderGroupLiveStatusSlotHtml(state, activeGroup)}</div>
         ${
           !isMobile
@@ -19597,6 +19702,34 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
                 </div>`
               : ""
           }
+          `
+            : state.platform === "ios" ? `
+          <div class="pk-group-compact-toolbar">
+            <button id="pk-group-workflow-toggle" class="pk-group-pill ${iosGroupWorkflowOpen ? "active" : ""}" type="button" aria-expanded="${iosGroupWorkflowOpen}" aria-label="${tHtml("协作模式")}"><span>${tHtml(workflowMode==="parallel"?"并行":workflowMode==="review"?"评审流":workflowMode==="a2a_relay"?"A2A接力":"指挥官")}</span><span aria-hidden="true">⌄</span></button>
+            <button id="wx-group-target-popover-btn" class="pk-group-pill ${selectedTargets.length || selectedAutoChannels.length || groupTargetPopoverOpen ? "active" : ""}" aria-expanded="${groupTargetPopoverOpen}" title="${escapeHtml(selectedTargetLabel)}" type="button"><span>@ ${escapeHtml(selectedTargetLabel)}</span><span aria-hidden="true">⌄</span></button>
+            <button id="group-attach-btn" class="pk-group-icon" type="button" aria-label="${tHtml("附件")}" title="${tHtml("附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）")}" ${groupSending ? "disabled" : ""}>+</button>
+            <button id="group-template-btn" class="pk-group-icon" type="button" aria-label="${tHtml("快捷指令")}" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
+            <button id="group-note-btn" class="pk-group-icon" type="button" aria-label="${tHtml("笔记本")}" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+          </div>
+          ${iosGroupWorkflowOpen ? `<div class="pk-group-picker">
+            <div class="pk-group-picker-head"><strong>${tHtml("协作模式")}</strong><button id="pk-group-workflow-close" type="button" class="pk-group-icon" aria-label="${tHtml("关闭")}">×</button></div>
+            <div class="pk-group-mode-grid">${(["parallel","review","a2a_relay","commander"] as GroupWorkflowMode[]).map(mode=>`<button class="workflow-mode-btn ${workflowMode===mode?"active":""}" data-workflow-mode="${mode}" type="button">${tHtml(mode==="parallel"?"并行":mode==="review"?"评审流":mode==="a2a_relay"?"A2A接力":"指挥官")}</button>`).join("")}</div>
+            ${commanderSelectHtml}
+            ${workflowMode==="a2a_relay" || workflowMode==="commander" ? `<div class="workflow-hops-group">
+              <span class="workflow-label">${workflowMode==="commander"?tHtml("轮次上限"):tHtml("接力上限")}</span>
+              ${[2,5,8].map(v=>`<button class="workflow-hop-btn ${maxRelayHops===v?"active":""}" data-relay-hops="${v}" type="button">${v}${workflowMode==="commander"?tHtml("轮"):tHtml("跳")}</button>`).join("")}
+              <input id="group-max-hops-input" type="number" class="group-hops-input" min="1" max="15" value="${maxRelayHops}" aria-label="${tHtml("接力上限")}" />
+            </div>` : ""}
+            ${workflowMode==="a2a_relay"?`<button class="workflow-mode-btn ${allowRelayReturn?"active":""}" data-toggle-relay-return="1" type="button">${tHtml("允许退回")}</button>`:""}
+            ${relayTemplateSelectHtml}
+            <button class="workflow-mode-btn ${crossMemberContext?"active":""}" data-toggle-cross-ctx="1" type="button">${tHtml("成员互看")}</button>
+            ${harkWorkflowHintHtml}
+          </div>` : ""}
+          ${groupTargetPopoverOpen ? `<div class="pk-group-picker pk-target-picker">
+            <div class="pk-group-picker-head"><strong>${tHtml("指定接收成员（输入 @ 也可快捷点名）")}</strong><button id="wx-target-popover-close" type="button" class="pk-group-icon" aria-label="${tHtml("关闭")}">×</button></div>
+            <div class="group-target-chips grouped"><button class="group-target-chip ${selectedTargets.length===0&&selectedAutoIds.length===0?"active":""}" data-group-target="all" type="button">${tHtml("全体成员")}</button>${desktopTargetChipsHtml}</div>
+          </div>` : ""}
+          <div id="group-target-hint" class="group-composer-hint">${escapeHtml(targetHint)}</div>
           `
             : `
         <div class="group-workflow-bar">
@@ -19689,9 +19822,11 @@ function renderGroupRightStage(state: ManagerSnapshot): string {
           <div id="group-slash-menu" class="group-mention-menu slash-menu" hidden></div>
           <input id="group-file-input" type="file" multiple hidden />
           <div class="group-input-row">
+            ${state.platform !== "ios" ? `
             <button id="group-attach-btn" class="btn direct-attach-btn" type="button" title="${tHtml(isMobilePlatform(state.platform) ? "附加图片或文件（单次最多 6 个，单文件 ≤ 50MB）" : "附加图片或文件（≤ 50MB 直接上传，> 50MB 自动按本地路径引用；最多 6 个）")}" ${groupSending ? "disabled" : ""}>+</button>
             <button id="group-template-btn" class="btn direct-attach-btn" type="button" title="${tHtml("Prompt 快捷指令模板（输入 / 呼出）")}">${ICON_TEMPLATE}</button>
             <button id="group-note-btn" class="btn direct-attach-btn" type="button" title="${tHtml("从笔记本引用内容")}">${ICON_NOTEBOOK_SM}</button>
+            ` : ""}
             ${!isMobilePlatform(state.platform) ? `<button class="btn direct-attach-btn" data-insert-workflow-prompt="group" type="button" title="${tHtml("让群内 AI 生成可导入创意工作台的工作流")}">✨</button>` : ""}
             <div class="composer-input-box">
               ${
@@ -20755,7 +20890,89 @@ function bindGroupMessageRegionEvents(
   });
 }
 
+// Native-feeling downward dismissal shared by all ordinary iOS sheets.
+// A drag only starts on the handle/title; the controls and scrollable
+// body retain their existing behavior. Never silently discard a draft.
+function bindIosSheetDismiss(platform: string): void {
+  if (platform !== "ios" || modal.kind === "none") return;
+  const card = document.querySelector<HTMLElement>(".wx-mobile .inline-modal:not(.direct-fullscreen-overlay) .modal-card:not(.media-preview-modal-card)");
+  if (!card) return;
+  const kind = modal.kind;
+  const explicitOnly = /^(delete|remove|confirm|account$|media-preview$)/i.test(kind);
+  if (explicitOnly || isModalCloseBlocked(modal)) {
+    card.classList.add("pk-sheet-explicit");
+    return;
+  }
+  const formKinds = new Set(["settings","external-agents","custom-provider","add","rename","group","group-knowledge","brain","prompt-templates","note-editor","chat-filter-config","proxy-pool","sync","muse-network"]);
+  const dirtyInput = (event: Event) => {
+    const target=event.target as HTMLElement | null;
+    if (!target || !formKinds.has(kind) || target.matches('input[type="search"],[id*="search" i],[id*="filter" i]')) return;
+    if (target.matches("input,textarea,select,[contenteditable=true]")) iosSheetDirty = true;
+  };
+  card.addEventListener("input",dirtyInput,true);
+  card.addEventListener("change",dirtyInput,true);
+  card.addEventListener("click",(event)=>{
+    if (!formKinds.has(kind)) return;
+    const el=(event.target as Element | null)?.closest("[data-ext-preset-idx],[data-edit-ext-id],[data-filter-move-id],[data-appearance-density],[data-appearance-accent],[data-ext-kind]");
+    if(el)iosSheetDirty=true;
+  },true);
+  const handle=document.createElement("button");
+  handle.type="button";handle.className="pk-sheet-grabber";
+  handle.setAttribute("aria-label",t("下滑收起"));
+  handle.setAttribute("title",t("下滑收起"));
+  card.prepend(handle);
+  card.classList.add("pk-sheet-can-dismiss");
+  const titleSelector=".modal-title";
+  const say=(message:string)=>{
+    let notice=card.querySelector<HTMLElement>(".pk-sheet-drag-notice");
+    if(!notice){notice=document.createElement("div");notice.className="pk-sheet-drag-notice";notice.setAttribute("role","status");card.append(notice);}
+    notice.textContent=message;
+    window.setTimeout(()=>notice?.remove(),2800);
+  };
+  const requestClose=()=>{
+    if(modal.kind!==kind || isModalCloseBlocked(modal))return;
+    if(iosSheetDirty){say(t("有未保存的更改，请保存或取消"));return;}
+    void closeCurrentModal();
+  };
+  let pointer: { id:number; x:number; y:number; t:number; drag:boolean; offset:number } | null=null;
+  let suppressClickUntil=0;
+  const reset=()=>{
+    card.classList.remove("pk-sheet-dragging");card.style.removeProperty("--pk-sheet-offset");
+    pointer=null;
+  };
+  card.addEventListener("pointerdown",(e:PointerEvent)=>{
+    if(!e.isPrimary || e.button!==0 || isModalCloseBlocked(modal))return;
+    const target=e.target as Element | null;
+    if(!target?.closest(".pk-sheet-grabber,"+titleSelector))return;
+    if(!target.closest(".pk-sheet-grabber") && target.closest("button,input,select,textarea,a"))return;
+    if(card.scrollTop>3)return;
+    pointer={id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now(),drag:false,offset:0};
+    try{card.setPointerCapture(e.pointerId);}catch{}
+  });
+  card.addEventListener("pointermove",(e:PointerEvent)=>{
+    const p=pointer;if(!p || p.id!==e.pointerId)return;
+    const dy=e.clientY-p.y,dx=e.clientX-p.x;
+    if(!p.drag && (dy<-5 || Math.abs(dx)>Math.abs(dy)+8)){reset();return;}
+    if(!p.drag && dy<6)return;
+    p.drag=true;p.offset=Math.max(0,dy);e.preventDefault();
+    card.classList.add("pk-sheet-dragging");
+    card.style.setProperty("--pk-sheet-offset",`${Math.min(p.offset,card.clientHeight*.9)}px`);
+  });
+  card.addEventListener("pointerup",(e:PointerEvent)=>{
+    const p=pointer;if(!p || p.id!==e.pointerId)return;
+    const velocity=p.offset/Math.max(1,performance.now()-p.t);
+    const dismiss=p.drag && (p.offset>=90 || (p.offset>=46 && velocity>.55));
+    if(p.drag){e.preventDefault();suppressClickUntil=Date.now()+400;}
+    reset();
+    if(dismiss)requestClose();
+  });
+  card.addEventListener("pointercancel",reset);
+  card.addEventListener("lostpointercapture",reset);
+  handle.addEventListener("click",()=>{if(Date.now()>suppressClickUntil)requestClose();});
+}
+
 function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
+  bindIosSheetDismiss(state.platform);
   const openAccountModal = async () => {
     if (modal.kind !== "none") return;
     const acct = snapshot?.cloudAccount;
@@ -22284,9 +22501,19 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     if (ext) await openExternalAgentsModal(ext);
   });
 
+  document.querySelector("#pk-group-workflow-toggle")?.addEventListener("click",()=>{
+    iosGroupWorkflowOpen=!iosGroupWorkflowOpen;
+    if(iosGroupWorkflowOpen)groupTargetPopoverOpen=false;
+    rerenderPreservingScroll();
+  });
+  document.querySelector("#pk-group-workflow-close")?.addEventListener("click",()=>{
+    iosGroupWorkflowOpen=false;rerenderPreservingScroll();
+  });
+
   document.querySelector("#wx-group-target-popover-btn")?.addEventListener("click", (ev) => {
     ev.stopPropagation();
     groupTargetPopoverOpen = !groupTargetPopoverOpen;
+    if(state.platform==="ios" && groupTargetPopoverOpen)iosGroupWorkflowOpen=false;
     rerenderPreservingScroll();
   });
 
@@ -22880,7 +23107,36 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     });
   });
 
+  document.querySelectorAll<HTMLElement>("[data-group-action-open]").forEach(btn=>{
+    btn.addEventListener("click",async()=>{
+      const gid=btn.dataset.groupActionOpen;
+      await closeCurrentModal();
+      suppressMobileRowClickUntilMs=0;
+      Array.from(document.querySelectorAll<HTMLElement>("[data-select-group-id]")).find(row=>row.dataset.selectGroupId===gid)?.click();
+    });
+  });
+
   document.querySelectorAll<HTMLElement>("[data-select-group-id]").forEach((row) => {
+    if(state.platform==="ios"){
+      let hold=0,startX=0,startY=0;
+      const cancel=()=>{if(hold){window.clearTimeout(hold);hold=0;}};
+      const openActions=()=>{
+        cancel();
+        if(modal.kind!=="none" || pkSorting || !row.isConnected)return;
+        const group=state.groupChats.find(g=>g.id===row.dataset.selectGroupId);
+        if(group){suppressMobileRowClickUntilMs=Date.now()+800;void setModal({kind:"group-actions",group});}
+      };
+      row.classList.add("pk-group-longpress");
+      row.addEventListener("pointerdown",event=>{
+        if(!event.isPrimary || event.button!==0 || (event.target as Element)?.closest(".mob-drag-handle,.reorder-stack,[data-desktop-pin-id]"))return;
+        startX=event.clientX;startY=event.clientY;cancel();hold=window.setTimeout(openActions,520);
+      });
+      row.addEventListener("pointermove",event=>{if(Math.hypot(event.clientX-startX,event.clientY-startY)>9)cancel();});
+      row.addEventListener("pointerup",cancel);
+      row.addEventListener("pointercancel",cancel);
+      row.addEventListener("pointerleave",cancel);
+      row.addEventListener("contextmenu",event=>{event.preventDefault();openActions();});
+    }
     row.addEventListener("click", async (ev) => {
       if (
         (ev.target as HTMLElement | null)?.closest(".reorder-stack, .mob-drag-handle, [data-desktop-pin-id]") ||
@@ -22891,6 +23147,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       if (modal.kind !== "none") return;
       const gid = row.dataset.selectGroupId;
       if (!gid) return;
+      iosGroupWorkflowOpen=false;groupTargetPopoverOpen=false;
       iosDrawerOpen = false; iosChooserOpen = false;
       const wasGroupsView = viewMode === "groups";
       const wasChatsTab = desktopTab === "chats";
@@ -30799,6 +31056,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
 
   document.querySelector("#ext-agent-cancel-edit-btn")?.addEventListener("click", () => {
     if (modal.kind !== "external-agents" || modal.saving) return;
+    iosSheetDirty = false;
     modal.editingId = null;
     modal.nameDraft = "";
     modal.baseUrlDraft = "";
@@ -30864,6 +31122,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
         enableComputerUse: currentModal.enableComputerUseDraft,
       });
       if (saved && modal === currentModal) {
+        iosSheetDirty = false;
         currentModal.editingId = null;
         currentModal.nameDraft = "";
         currentModal.baseUrlDraft = "";
@@ -32101,6 +32360,13 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
       modal.statusFilter = next;
       render();
     });
+  });
+  document.querySelector<HTMLSelectElement>("#pk-dash-provider-select")?.addEventListener("change", (event) => {
+    if (modal.kind !== "dashboard") return;
+    const next = (event.currentTarget as HTMLSelectElement).value || "all";
+    dashboardProviderFilter = next;
+    modal.providerFilter = next;
+    render();
   });
   document.querySelectorAll<HTMLButtonElement>("[data-dash-provider]").forEach((btn) => {
     btn.addEventListener("click", () => {

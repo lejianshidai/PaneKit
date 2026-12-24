@@ -34,6 +34,31 @@ enum AccountSessionLanguage {
   }
 }
 
+// The manager has its own day/night toggle, independent of system traits.
+@MainActor
+enum AccountSessionAppearance {
+  private static let prefKey = "panekit_effective_dark"
+  private(set) static var style: UIUserInterfaceStyle = {
+    guard UserDefaults.standard.object(forKey: prefKey) != nil else { return .unspecified }
+    return UserDefaults.standard.bool(forKey: prefKey) ? .dark : .light
+  }()
+
+  static func setDark(_ dark: Bool) {
+    let next: UIUserInterfaceStyle = dark ? .dark : .light
+    guard style != next else { return }
+    style = next
+    UserDefaults.standard.set(dark, forKey: prefKey)
+    PaneWindowLoadingCover.refreshAppearance()
+    AccountSessionCoordinator.shared.applyUiAppearance()
+    NativeManagerChrome.parked?.applyUiAppearance()
+    NativeManagerChrome.windowHost?.applyUiAppearance()
+  }
+}
+
+private struct UiThemeArgs: Decodable {
+  let dark: Bool
+}
+
 private struct UiLanguageArgs: Decodable {
   let english: Bool
 }
@@ -554,7 +579,15 @@ public class AccountSessionPlugin: Plugin {
   }
 
   @objc public func setUiTheme(_ invoke: Invoke) {
-    invoke.resolve([:])
+    do {
+      let args = try invoke.parseArgs(UiThemeArgs.self)
+      DispatchQueue.main.async {
+        AccountSessionAppearance.setDark(args.dark)
+        invoke.resolve()
+      }
+    } catch {
+      invoke.reject(error.localizedDescription)
+    }
   }
 
   @objc public func subscribeEvents(_ invoke: Invoke) {
@@ -633,6 +666,7 @@ public class AccountSessionPlugin: Plugin {
           }
           let vc = AccountWebViewController(initialSpec: spec)
           vc.modalPresentationStyle = .fullScreen
+          vc.modalPresentationCapturesStatusBarAppearance = true
           AccountSessionCoordinator.shared.attachController(vc)
           hostVC.present(vc, animated: false) {
             invoke.resolve()

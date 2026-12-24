@@ -175,6 +175,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     guard message.frameInfo.isMainFrame, let wv = webView, let host = wv.superview,
           let data = message.body as? [String: Any] else { return }
     let theme = data["theme"] as? String ?? "light"
+    AccountSessionAppearance.setDark(theme == "dark")
     let d = data["drawer"] as? [String: Any]
     let tabs = data["tabs"] as? [[String: Any]] ?? []
     let headers = data["headers"] as? [[String: Any]] ?? []

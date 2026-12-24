@@ -1,0 +1,17 @@
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const dir=path.join(__dirname,'../src-tauri/plugins/account-session/ios/Sources');
+const plugin=fs.readFileSync(path.join(dir,'AccountSessionPlugin.swift'),'utf8');
+const vc=fs.readFileSync(path.join(dir,'AccountWebViewController.swift'),'utf8');
+const manager=fs.readFileSync(path.join(dir,'NativeManagerChrome.swift'),'utf8');
+assert.match(plugin,/struct UiThemeArgs: Decodable\s*\{\s*let dark: Bool/);
+assert.match(plugin,/func setUiTheme\(_ invoke: Invoke\)[\s\S]*?parseArgs\(UiThemeArgs\.self\)[\s\S]*?AccountSessionAppearance\.setDark\(args\.dark\)/);
+assert.match(plugin,/private\(set\) static var style: UIUserInterfaceStyle/);
+assert.match(plugin,/modalPresentationCapturesStatusBarAppearance = true/);
+assert.match(vc,/init\(\) \{\s*super\.init\(frame: .zero\)\s*overrideUserInterfaceStyle = AccountSessionAppearance\.style/);
+assert.match(vc,/cover\.overrideUserInterfaceStyle = AccountSessionAppearance\.style == .unspecified \? style : AccountSessionAppearance\.style/);
+assert.match(vc,/override var preferredStatusBarStyle: UIStatusBarStyle[\s\S]*?if selected == .dark \{ return .lightContent \}[\s\S]*?if selected == .light \{ return .darkContent \}/);
+assert.match(vc,/func viewDidAppear\(_ animated: Bool\)[\s\S]*?applyUiAppearance\(\)/);
+assert.match(manager,/AccountSessionAppearance\.setDark\(theme == "dark"\)/);
+console.log('PASS: native appearance IPC, persisted theme, both loading phases, parked account, and status-bar style wiring. On-device UIKit validation remains required.');
