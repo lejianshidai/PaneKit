@@ -5,7 +5,7 @@
 <p align="center"><a href="README.md">简体中文</a> | <strong>English</strong> | <a href="README.ja.md">日本語</a> | <a href="README.ko.md">한국어</a></p>
 <p align="center"><strong>One window for your AI workspaces.</strong></p>
 <p align="center">Multi-account management · Separate sign-in sessions · Native iOS window experience</p>
-<p align="center"><img alt="Version" src="https://img.shields.io/badge/PaneKit-V2.8.8-4c76ad"> <img alt="Platform" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
+<p align="center"><img alt="Version" src="https://img.shields.io/badge/PaneKit-V2.8.9-4c76ad"> <img alt="Platform" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
 
 ## Why PaneKit?
 
@@ -58,10 +58,18 @@ The enabled iOS provider chooser includes Muse, Hark, Cue, Xiaodou, Dot and Perp
 
 ## Installation and compatibility
 
-- Current version: **V2.8.8**. Check [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases) for published packages.
+- Current version: **V2.8.9**. Check [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases) for published packages.
 - iPhone ARM64, deployment target iOS 16 or later. Native glass and certain persistent account-storage features require the corresponding supported iOS version.
 - The IPA is unsigned and requires your own legitimate signing method. It is not an App Store release.
 - The IPA has passed build and integrity checks. Individual provider flows and device-specific behavior may still require testing.
+
+## V2.8.9 highlights
+
+- Synchronized group avatars, custom personal name and photo.
+- Accurate Muse remaining tokens and progress bars; cleaner expiry information.
+- Improved cloud browser preview, touch and keyboard; soft account drawer edge with finger-tracked blur.
+- Settings update badge and latest-version label.
+- [V2.8.9 release notes and IPA download](https://github.com/lejianshidai/PaneKit/releases/tag/v2.8.9).
 
 ## V2.8.8 highlights
 

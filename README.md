@@ -8,7 +8,7 @@
 
 <p align="center"><strong>一个窗口，管理你的 AI 工作空间。</strong></p>
 <p align="center">AI 多账号管理 · 独立登录空间 · 原生 iOS 窗口体验</p>
-<p align="center"><img alt="版本" src="https://img.shields.io/badge/PaneKit-V2.8.8-4c76ad"> <img alt="平台" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
+<p align="center"><img alt="版本" src="https://img.shields.io/badge/PaneKit-V2.8.9-4c76ad"> <img alt="平台" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="License" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
 
 ## 为什么选择 PaneKit？
 
@@ -62,10 +62,18 @@ iOS 新增账号入口提供 Muse、Hark、Cue、小豆、Dot、Perplexity 六�
 
 ## 安装与兼容
 
-- 当前版本：**PaneKit V2.8.8**（iOS 移动端优化版）；正式发布的安装包请查看 [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases)。
+- 当前版本：**PaneKit V2.8.9**（iOS 移动端优化版）；正式发布的安装包请查看 [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases)。
 - 测试安装包为未签名 IPA，iPhone ARM64，部署目标 iOS 16 及以上；原生玻璃效果需要支持相应 UIKit API 的系统。
 - IPA 未签名，需要使用自己的合法签名方式安装。不是 App Store 正式发行版。
 - 构建和安装包完整性已验证；尚未完成所有真实设备与所有第三方平台的兼容测试。
+
+## V2.8.9 更新内容
+
+- 群聊头像同步、个人头像和名字设置。
+- Muse 真实剩余词元、准确进度条和有效期显示优化。
+- 云端浏览器预览、接管触控和键盘适配；切号侧栏渐隐与跟手虚化。
+- 设置新增版本更新红点和新版版本号提示。
+- [V2.8.9 发行说明与 IPA 下载](https://github.com/lejianshidai/PaneKit/releases/tag/v2.8.9)。
 
 ## V2.8.8 更新内容
 

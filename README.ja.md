@@ -5,7 +5,7 @@
 <p align="center"><a href="README.md">简体中文</a> | <a href="README.en.md">English</a> | <strong>日本語</strong> | <a href="README.ko.md">한국어</a></p>
 <p align="center"><strong>AI ワークスペースをひとつのウィンドウで管理。</strong></p>
 <p align="center">複数アカウント管理 · 独立したログインセッション · iOS ネイティブのウィンドウ体験</p>
-<p align="center"><img alt="バージョン" src="https://img.shields.io/badge/PaneKit-V2.8.8-4c76ad"> <img alt="プラットフォーム" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="ライセンス" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
+<p align="center"><img alt="バージョン" src="https://img.shields.io/badge/PaneKit-V2.8.9-4c76ad"> <img alt="プラットフォーム" src="https://img.shields.io/badge/iOS-16%2B-black"> <img alt="ライセンス" src="https://img.shields.io/badge/License-Apache%202.0-blue"></p>
 
 ## PaneKit とは？
 
@@ -59,10 +59,18 @@ iOS のアカウント追加画面では Muse、Hark、Cue、Xiaodou、Dot、Per
 
 ## インストールと互換性
 
-- 現在のバージョン：**V2.8.8**。配布パッケージは [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases) を参照してください。
+- 現在のバージョン：**V2.8.9**。配布パッケージは [GitHub Releases](https://github.com/lejianshidai/PaneKit/releases) を参照してください。
 - iPhone ARM64、デプロイメントターゲット iOS 16 以降。ネイティブガラスや一部の永続的なデータストア機能には対応 OS が必要です。
 - IPA は未署名です。正規の自己署名方法でインストールしてください。App Store の公式配信ではありません。
 - ビルドとパッケージの整合性は確認済みです。端末や各サービスでの実際の動作は追加検証が必要な場合があります。
+
+## V2.8.9 の主な変更
+
+- グループのアバター同期、自分の名前と画像の設定。
+- Muse の残りトークンと使用率を正確に表示、有効期限表示の改善。
+- クラウドブラウザのプレビュー、タッチ、キーボードと、指に追従する背景ぼかしを改善。
+- 設定に更新通知バッジと最新版の番号を表示。
+- [V2.8.9 のリリースノートと IPA ダウンロード](https://github.com/lejianshidai/PaneKit/releases/tag/v2.8.9)。
 
 ## V2.8.8 の主な変更
 
