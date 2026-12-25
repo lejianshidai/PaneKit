@@ -1001,3 +1001,35 @@
    fallback retains vertical scrolling while dragging its right drawer. */
 :root[data-platform="ios"].native-chrome-live .ios-edge-swipe {pointer-events:none}
 :root[data-platform="ios"] .ios-drawer-panel {touch-action:pan-y;will-change:transform;}
+
+.pk-quota-progress {appearance:none;-webkit-appearance:none;border:0;display:block;width:100%;color:var(--ios-blue)}
+.pk-quota-progress::-webkit-progress-bar{background:var(--ios-fill);border-radius:999px}
+.pk-quota-progress::-webkit-progress-value{background:var(--ios-blue);border-radius:999px}
+.pk-quota-meter.warn .pk-quota-progress::-webkit-progress-value{background:#f5a623}
+.pk-quota-meter.danger .pk-quota-progress::-webkit-progress-value{background:var(--ios-red)}
+.pk-quota-progress::-moz-progress-bar{background:var(--ios-blue);border-radius:999px}
+
+.pk-quota-progress.availability::-webkit-progress-value{background:var(--ios-green)}
+.pk-quota-progress.availability::-moz-progress-bar{background:var(--ios-green)}
+.pk-quota-consumed {font-size:11px;color:var(--ios-secondary);text-align:right;line-height:1.2;margin-top:-2px}
+
+/* The fallback keeps text/buttons fully opaque; only the glass surface fades. */
+:root[data-platform="ios"] .ios-drawer-panel {
+  background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;
+  isolation:isolate;border:0;box-shadow:none;
+}
+:root[data-platform="ios"] .ios-drawer-panel::before {
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  backdrop-filter:blur(24px) saturate(118%);-webkit-backdrop-filter:blur(24px) saturate(118%);
+  background:linear-gradient(90deg,transparent,var(--drawer-glass-veil) 26%);
+  mask-image:linear-gradient(90deg,transparent,#000 24%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 24%);
+}
+@media (prefers-reduced-transparency:reduce),(prefers-contrast:more) {
+  :root[data-platform="ios"] .ios-drawer-panel {background:var(--ios-paper)}
+  :root[data-platform="ios"] .ios-drawer-panel::before {display:none}
+}
+
+.pk-version-available {display:inline-flex;gap:6px;align-items:center;justify-content:flex-end;font-weight:600;color:var(--ios-red)!important}
+.pk-version-dot {display:inline-block;flex:0 0 7px;width:7px;height:7px;background:var(--ios-red);border-radius:50%}
+.pk-nav-update-dot {background:var(--ios-red)!important;animation:none}
+.pk-nav-update-dot::after {display:none}

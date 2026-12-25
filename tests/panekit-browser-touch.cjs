@@ -35,6 +35,12 @@ await entry.evaluate(e=>{e.dispatchEvent(new CompositionEvent('compositionstart'
 events=await page.evaluate(()=>log);
 assert.deepEqual(events.filter(e=>e.t==='keydown').map(e=>e.key),['a','b','c','Backspace','Enter','中']);
 assert.equal(await entry.inputValue(),'');
+// A remote renderer may replace its input overlay after the caret appears.
+// Keep the native textarea active and recover the new remote target.
+await page.evaluate(()=>{const old=document.querySelector('#overlay'),replacement=old.cloneNode();old.replaceWith(replacement);replacement.addEventListener('keydown',e=>log.push({t:'replacement-key',key:e.key}));});
+await page.keyboard.type('d');
+assert((await page.evaluate(()=>log)).some(e=>e.t==='replacement-key'&&e.key==='d'),'typed character reaches replaced viewer');
+
 await page.locator('[data-pk-remote-keyboard] button').last().tap();
 assert.equal(await entry.isVisible(),false);
 await page.locator('[data-pk-remote-keyboard] button').first().tap();

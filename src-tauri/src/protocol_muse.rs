@@ -496,15 +496,10 @@ fn map_muse_subscription_value(node: &Value) -> Option<(Option<String>, Option<u
     .or_else(|| s.get("topup_total"))
     .and_then(|v| v.as_f64());
 
-  // The subscription response returns the absolute top-up balance alongside
-  // total. Only normalize clearly token-scale values; keep the service label
-  // if the units are ambiguous rather than guessing an absolute amount.
-  let absolute_remaining = topup_bal.filter(|b| b.is_finite() && *b >= 0.0
-    && (*b >= 1_000_000.0 || topup_tot.is_some_and(|t| t.is_finite() && t >= 1_000_000.0 && *b <= t)))
-    .map(|b| if b > 0.0 && b < 100_000.0 { "剩余 <0.001 亿".to_string() }
-      else { format!("剩余 {:.3} 亿", b / 100_000_000.0) });
+  // Muse's numeric top-up fields are internal billing units, not token counts.
+  // Only its displayed label can establish the actual remaining tokens.
   let (extra_label, extra_value, extra_subtext, extra_used_percent) =
-    if absolute_remaining.is_some() || topup_val.is_some() || topup_tot.is_some_and(|t| t > 0.0) {
+    if topup_val.is_some() || topup_tot.is_some_and(|t| t > 0.0) || topup_bal.is_some() {
       let label = s
         .get("topupRowLabel")
         .or_else(|| s.get("topup_row_label"))
@@ -513,11 +508,22 @@ fn map_muse_subscription_value(node: &Value) -> Option<(Option<String>, Option<u
         .filter(|t| !t.is_empty())
         .unwrap_or("额外的使用额度")
         .to_string();
-      let used_pct = topup_tot
-        .filter(|t| *t > 0.0)
-        .zip(topup_bal)
-        .map(|(t, b)| (((t - b) / t) * 100.0).round().clamp(0.0, 100.0) as u8);
-      let val = absolute_remaining.or(topup_val).or_else(|| used_pct.map(|p| format!("已使用 {p}%")));
+      let display_pct = topup_val.as_deref().and_then(|label| {
+        let (before, _) = label.split_once('%')?;
+        let tail = before.trim_end();
+        let digits: String = tail.chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.').collect::<String>().chars().rev().collect();
+        let prefix = tail[..tail.len().saturating_sub(digits.len())].trim().to_ascii_lowercase();
+        if prefix.ends_with("已使用") || prefix.ends_with("已用") || prefix.ends_with("used") {
+          return digits.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0 && *v <= 100.0).map(|v| v.round() as u8);
+        }
+        None
+      });
+      let used_pct = display_pct.or_else(|| topup_tot
+        .filter(|t| t.is_finite() && *t > 0.0)
+        .zip(topup_bal.filter(|b| b.is_finite() && *b >= 0.0))
+        .filter(|(t,b)| b <= t)
+        .map(|(t, b)| (((t - b) / t) * 100.0).round().clamp(0.0, 100.0) as u8));
+      let val = topup_val.or_else(|| used_pct.map(|p| format!("已使用 {p}%")));
       (Some(label), val, Some("从不过期".to_string()), used_pct)
     } else {
       (None, None, None, None)
@@ -10786,8 +10792,12 @@ mod tests {
     let real_scale = rsc.replace("\"topupBalance\":30", "\"topupBalance\":425000000")
       .replace("\"topupTotal\":100", "\"topupTotal\":1000000000");
     let (_, _, absolute) = parse_muse_subscription_response(&real_scale).expect("token scale");
-    assert_eq!(absolute.extra_value.as_deref(), Some("剩余 4.250 亿"));
+    assert_eq!(absolute.extra_value.as_deref(), Some("已使用 58%"));
     assert_eq!(absolute.extra_used_percent, Some(58));
+    let labelled = real_scale.replace("\"topupBalance\":425000000", "\"topupRowValueLabel\":\"已使用 4%（剩余 299 亿个词元）\",\"topupBalance\":425000000");
+    let (_, _, displayed) = parse_muse_subscription_response(&labelled).expect("labelled balance");
+    assert_eq!(displayed.extra_value.as_deref(), Some("已使用 4%（剩余 299 亿个词元）"));
+    assert_eq!(displayed.extra_used_percent, Some(4));
     assert_eq!(
       extract_muse_sub_action_id_from_script("createServerReference)(\"40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63\",\"x\",\"fetchSubscriptionAction\")").as_deref(),
       Some("40e0249eeae158685b6a8d0c3b203f53dd4f2c7d63")

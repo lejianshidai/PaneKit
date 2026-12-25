@@ -855,6 +855,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   const userControls = el => /^(停止|stop|중지)$/i.test(text(el)) || /^(完成|done|finish|完了|終了|완료)$/i.test(text(el));
   let currentToolbar = null;
   let remoteMode = false;
+  let previewMode = false;
   let screens = new Set();
   const style = document.createElement("style");
   style.textContent = `
@@ -891,6 +892,23 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
         if (controls.some(el=>/^(完成|done|finish|完了|終了|완료)$/i.test(text(el)))) {
           const r = box.getBoundingClientRect();
           if (r.height > 0 && r.top < innerHeight*.5 && r.height < innerHeight*.48) return box;
+          break;
+        }
+      }
+    }
+    return null;
+  }
+  // A completed browser session shows a still preview and a different title.
+  // Recognize that state independently; never enable touch/keyboard until takeover.
+  function findPreviewToolbar() {
+    if(!primaryHost)return null;
+    for(const heading of document.querySelectorAll('h1,h2,h3,[role="heading"],span,p,div')){
+      if(heading.childElementCount||!/^(重新打开云端窗口|重新打开浏览器|reopen (?:the )?(?:cloud (?:browser|window)|browser)|クラウドウィンドウを再度開く|클라우드 창 다시 열기)$/i.test(text(heading)))continue;
+      for(let box=heading.parentElement,depth=0;box&&depth<6;box=box.parentElement,depth++){
+        const control=[...box.querySelectorAll('button,[role="button"]')].find(el=>/^(控制浏览器|接管浏览器|control browser|take control(?: of (?:the )?browser)?|ブラウザを操作|브라우저 제어)$/i.test(text(el)));
+        if(control){
+          const r=box.getBoundingClientRect();
+          if(r.height>0&&r.top<innerHeight*.5&&r.height<innerHeight*.48)return box;
           break;
         }
       }
@@ -1090,7 +1108,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   function tidyRemoteChrome(toolbar,next) {
     // Remove DOM software cursors only. A cursor inside the detected letterbox
     // disappears with it; do not erase arbitrary remote-page pixels.
-    if (!document.body || !next.size || !(remoteMode || remoteHost || remoteFrame)) return;
+    if (!document.body || !next.size || !(remoteMode || previewMode || remoteHost || remoteFrame)) return;
     for(const el of document.querySelectorAll('[data-testid*="cursor" i],[id*="cursor" i],[class*="cursor" i],img[src*="cursor" i],[data-testid*="pointer" i],[id*="pointer" i],[class*="pointer" i],[aria-label*="mouse cursor" i],[title*="mouse cursor" i],svg,img')){
       if(el.hasAttribute("data-pk-remote-cursor"))continue;
       const label=[el.id,typeof el.className==="string"?el.className:"",el.getAttribute("data-testid"),el.getAttribute("src"),el.getAttribute("aria-label"),el.getAttribute("title")].join(" ");
@@ -1126,7 +1144,9 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   }
   function update() {
     attachStyle();
-    const toolbar=findToolbar();
+    const liveToolbar=findToolbar(), toolbar=liveToolbar||findPreviewToolbar();
+    const nextPreview=Boolean(toolbar&&!liveToolbar);
+    if(nextPreview!==previewMode){restoreFit();fitRetry=0;previewMode=nextPreview;}
     if(currentToolbar!==toolbar){
       for(const old of document.querySelectorAll("[data-pk-remote-toolbar],[data-pk-remote-row],[data-pk-remote-tabs]")){
         old.removeAttribute("data-pk-remote-toolbar");old.removeAttribute("data-pk-remote-row");old.removeAttribute("data-pk-remote-tabs");
@@ -1134,21 +1154,21 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       clearHeaderFit();currentToolbar=toolbar;fitRetry=0;
     }
     if (toolbar && !toolbar.hasAttribute("data-pk-remote-toolbar")) compactToolbar(toolbar);
-    if(toolbar)fitHeader(toolbar);
-    remoteMode=Boolean(toolbar);
+    if(liveToolbar)fitHeader(liveToolbar);
+    remoteMode=Boolean(liveToolbar);
     const next=new Set();
     for(const el of document.querySelectorAll(screenSelector)){
-      if(!visible(el) || el.closest("button,a,input,textarea,[contenteditable=true]") || (toolbar && toolbar.contains(el)))continue;
+      if(!visible(el) || (!previewMode && el.closest("button,a,input,textarea,[contenteditable=true]")) || (toolbar && toolbar.contains(el)))continue;
       const explicit=Boolean(el.closest(marker));
       // An image needs an explicit remote-view marker; arbitrary images and
       // normal reading pages must retain the original native scroll behavior.
-      if (el.tagName==="IMG" && !explicit && !remoteMode && !remoteHost && !remoteFrame) continue;
-      if(el.tagName==="IFRAME" && !explicit && !remoteMode)continue;
-      if(el.tagName!=="CANVAS" && el.tagName!=="VIDEO" && el.tagName!=="IMG" && el.tagName!=="IFRAME" && !explicit && el.getAttribute("role")!=="application" && !remoteMode)continue;
+      if (el.tagName==="IMG" && !explicit && !remoteMode && !previewMode && !remoteHost && !remoteFrame) continue;
+      if(el.tagName==="IFRAME" && !explicit && !remoteMode && !previewMode)continue;
+      if(el.tagName!=="CANVAS" && el.tagName!=="VIDEO" && el.tagName!=="IMG" && el.tagName!=="IFRAME" && !explicit && el.getAttribute("role")!=="application" && !remoteMode && !previewMode)continue;
       if (el.tagName==="VIDEO" && el.controls && !explicit) continue;
-      if(!explicit && !remoteMode && !remoteHost && !remoteFrame)continue;
+      if(!explicit && !remoteMode && !previewMode && !remoteHost && !remoteFrame)continue;
       next.add(el);
-      el.setAttribute("data-pk-remote-touch","");
+      if(previewMode)el.removeAttribute("data-pk-remote-touch");else el.setAttribute("data-pk-remote-touch","");
     }
     for(const old of screens)if(!next.has(old))old.removeAttribute("data-pk-remote-touch");
     if([...next].some(el=>!screens.has(el)&&/^(VIDEO|CANVAS|IMG)$/.test(el.tagName)))fitRetry=0;
@@ -1160,17 +1180,32 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }
     syncKeyboardControls();
   }
-  let queued=false,lastScan=0;
+  let queued=false,lastScan=0,takeoverUntil=0,takeoverTimer=0;
   // A changing remote frame or chat message must not cause repeated DOM
   // measurements. Input itself stays independent of this slower scan.
   const schedule=()=>{
     if(queued)return;
     queued=true;
-    const delay=Math.max(0,250-(Date.now()-lastScan));
+    const delay=Date.now()<takeoverUntil?0:Math.max(0,250-(Date.now()-lastScan));
     setTimeout(()=>requestAnimationFrame(()=>{queued=false;lastScan=Date.now();update();}),delay);
   };
+  // When the user explicitly clicks Control browser, observe the transition
+  // immediately. Do not forward touch events until the live toolbar appears.
+  document.addEventListener("click",event=>{
+    if(!previewMode)return;
+    const control=event.target?.closest?.('button,[role="button"]');
+    if(!control||!currentToolbar?.contains(control)||!/^(控制浏览器|接管浏览器|control browser|take control(?: of (?:the )?browser)?|ブラウザを操作|브라우저 제어)$/i.test(text(control)))return;
+    takeoverUntil=Date.now()+2500;
+    if(takeoverTimer)clearInterval(takeoverTimer);
+    const watch=()=>{
+      if(remoteMode||Date.now()>=takeoverUntil){clearInterval(takeoverTimer);takeoverTimer=0;return;}
+      schedule();
+    };
+    watch();
+    takeoverTimer=setInterval(watch,80);
+  },true);
   const observer=new MutationObserver(schedule);
-  observer.observe(document,{childList:true,subtree:true});
+  observer.observe(document,{childList:true,characterData:true,subtree:true});
   document.addEventListener("DOMContentLoaded",schedule,{once:true});
   window.addEventListener("resize",()=>{clearHeaderFit();if(!gesture&&!pinch){restoreFit();fitRetry=0;}schedule();},{passive:true});
   document.addEventListener("loadeddata",()=>{fitRetry=0;schedule();},true);
@@ -1187,7 +1222,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   const clippedHit=(el,rect,x,y)=>hit(rect,x,y)&&(!fitted||!(el===fitted.box||el===fitted.el||fitted.box.contains(el))||y>=fitted.box.getBoundingClientRect().top+fitted.amount);
   const hit=(rect,x,y)=>x>=rect.left && x<=rect.right && y>=rect.top && y<=rect.bottom;
   const targetFor=(target,x,y)=>{
-    if(!target?.closest || target.closest(blockedControl) || target.closest("[data-pk-remote-keyboard]") || currentToolbar?.contains(target))return null;
+    if(previewMode||!target?.closest || target.closest(blockedControl) || target.closest("[data-pk-remote-keyboard]") || currentToolbar?.contains(target))return null;
     let screen=target.closest("[data-pk-remote-touch]");
     if(screen && screens.has(screen)&&clippedHit(screen,screen.getBoundingClientRect(),x,y))return target;
     // Some streamed viewers put a transparent input overlay over canvas,
@@ -1202,13 +1237,24 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   // Streamed desktops expose pixels, not editable DOM inputs. Provide an
   // on-device keyboard bridge only while the remote viewer is available.
   // Never read or forward text from ordinary website input/auth fields.
-  let keyboardTarget=null, keyboardBar=null, keyboardEntry=null, keyboardToggle=null, keyboardClose=null, pendingKeyboardFocus=null;
+  let keyboardTarget=null, keyboardPoint=null, keyboardBar=null, keyboardEntry=null, keyboardToggle=null, keyboardClose=null, pendingKeyboardFocus=null;
   let composing=false, forwardedComposition="", compositionAt=0, forwardingKey=false;
   const keyboardLang=()=>String(window.__pkAppLanguage||document.documentElement?.lang||navigator.language||"en").split("-")[0].toLowerCase();
   const keyboardText=(zh,en,ja,ko)=>({zh,en,ja,ko}[keyboardLang()]||en);
   const keyboardLabel=()=>keyboardText("远程键盘","Remote keyboard","リモートキーボード","원격 키보드");
+  function resolveKeyboardTarget(){
+    if(previewMode)return null;
+    if(keyboardTarget?.isConnected)return keyboardTarget;
+    if(keyboardPoint){
+      const hitNode=document.elementFromPoint(keyboardPoint.x,keyboardPoint.y);
+      const next=targetFor(hitNode,keyboardPoint.x,keyboardPoint.y);
+      if(next){keyboardTarget=next;return next;}
+    }
+    return null;
+  }
   function keyPair(key,target=keyboardTarget,code="",shiftKey=false,ctrlKey=false,altKey=false,metaKey=false){
-    if(!target?.isConnected||typeof KeyboardEvent!=="function")return;
+    if(!target?.isConnected)target=resolveKeyboardTarget();
+    if(previewMode||!target?.isConnected||typeof KeyboardEvent!=="function")return;
     const legacy={Enter:13,Backspace:8,Tab:9,Escape:27,Delete:46,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Home:36,End:35,PageUp:33,PageDown:34};
     const keyCode=legacy[key]??(key.length===1?key.toUpperCase().charCodeAt(0):0);
     const mapped=code||(/^[a-z]$/i.test(key)?"Key"+key.toUpperCase():/^\d$/.test(key)?"Digit"+key:key===" "?"Space":legacy[key]?key:"");
@@ -1222,7 +1268,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     }finally{forwardingKey=false;}
   }
   function sendText(value){
-    if(!keyboardTarget?.isConnected || typeof value!=="string")return;
+    if(!resolveKeyboardTarget() || typeof value!=="string")return;
     for(const ch of value)keyPair(ch==="\n"?"Enter":ch);
   }
   function hideKeyboard(){
@@ -1233,7 +1279,8 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     composing=false;forwardedComposition="";
   }
   function showKeyboard(target){
-    if(!target?.isConnected||!keyboardEntry)return;
+    if(!target?.isConnected)target=resolveKeyboardTarget();
+    if(previewMode||!target?.isConnected||!keyboardEntry)return;
     keyboardTarget=target;
     keyboardEntry.hidden=false;
     keyboardClose.hidden=false;
@@ -1243,10 +1290,10 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
   function syncKeyboardControls(){
     if(!document.body)return;
     const candidates=[...screens].filter(e=>e.tagName!=="IFRAME"&&e.isConnected);
-    const active=Boolean(candidates.length&&(remoteMode||remoteHost||remoteFrame));
-    document.documentElement?.toggleAttribute("data-pk-remote-active",Boolean(screens.size&&(remoteMode||remoteHost||remoteFrame)));
-    if(!active){if(keyboardBar){hideKeyboard();keyboardBar.remove();keyboardBar=keyboardEntry=keyboardToggle=keyboardClose=null;}keyboardTarget=null;return;}
-    if(!keyboardTarget?.isConnected)keyboardTarget=candidates.find(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName))||candidates[0];
+    const active=Boolean(!previewMode&&candidates.length&&(remoteMode||remoteHost||remoteFrame));
+    document.documentElement?.toggleAttribute("data-pk-remote-active",Boolean(!previewMode&&screens.size&&(remoteMode||remoteHost||remoteFrame)));
+    if(!active){if(keyboardBar){hideKeyboard();keyboardBar.remove();keyboardBar=keyboardEntry=keyboardToggle=keyboardClose=null;}keyboardTarget=keyboardPoint=null;return;}
+    if(!resolveKeyboardTarget()&&!keyboardPoint)keyboardTarget=candidates.find(e=>/^(CANVAS|VIDEO|IMG)$/.test(e.tagName))||candidates[0];
     if(keyboardBar?.isConnected)return;
     keyboardBar=document.createElement("div");keyboardBar.setAttribute("data-pk-remote-keyboard","");
     keyboardBar.style.cssText="position:fixed;z-index:2147483000;left:8px;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);display:flex;align-items:center;gap:6px;max-width:calc(100vw - 22px);font:14px system-ui;pointer-events:none;";
@@ -1322,11 +1369,30 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     Object.assign(pendingWheel,{x,y});pendingWheel.dx+=dx;pendingWheel.dy+=dy;
     if(!wheelFrame)wheelFrame=requestAnimationFrame(()=>{wheelFrame=0;flushWheel();});
   };
+  const focusRemoteSurface=target=>{
+    // Some viewers accept wheel input only while their DOM focus target is active.
+    // Focus the actual remote surface (never synthesize a click or focus a form).
+    if(!target?.isConnected||previewMode||document.activeElement===keyboardEntry)return;
+    let focus=target.closest?.('[tabindex]:not([tabindex="-1"]),[role="application"]');
+    if(!focus||!Array.from(screens).some(el=>el===focus||el.contains(focus)||focus.contains(el))){
+      focus=Array.from(screens).find(el=>el.isConnected&&el.contains(target)&&el.tabIndex>=0)||
+        Array.from(screens).find(el=>el.isConnected&&el.tabIndex>=0&&el.parentElement?.contains(target))||target;
+    }
+    if(focus?.closest?.(blockedControl)||typeof focus?.focus!=="function")return;
+    if(!focus.hasAttribute("tabindex")&&focus.tabIndex<0)focus.setAttribute("tabindex","-1");
+    if(document.activeElement!==focus){try{focus.focus({preventScroll:true});}catch(_){}}
+  };
   const begin=(e,source,id,x,y)=>{
-    // A newly opened viewer can be interactive before the deferred DOM scan.
-    if(!screens.size && Date.now()-lastScan>=100){lastScan=Date.now();update();}
-    const target=targetFor(e.target,x,y);
+    // Re-evaluate on the first real gesture after a control transition or a replaced overlay.
+    if(previewMode&&findToolbar()||!screens.size||!Array.from(screens).some(el=>el.isConnected)){
+      lastScan=Date.now();update();
+    }
+    let target=targetFor(e.target,x,y);
+    if(!target&&!previewMode&&remoteMode&&Date.now()-lastScan>=40){
+      lastScan=Date.now();update();target=targetFor(e.target,x,y);
+    }
     if(!target)return false;
+    focusRemoteSurface(target);
     blockedUntil=Date.now()+800;
     gesture={source,id,target,x,y,startX:x,startY:y,started:Date.now(),scrolling:false};
     stop(e);return true;
@@ -1360,11 +1426,12 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       g.target.dispatchEvent(new MouseEvent(long?"contextmenu":"click",{...opts,buttons:0}));
       if(double)g.target.dispatchEvent(new MouseEvent("dblclick",{...opts,buttons:0}));
     }finally{replaying=false;}
-    keyboardTarget=g.target;
+    keyboardTarget=g.target;keyboardPoint={x,y};
     if(!long&&likelyRemoteText(g.target,x,y)){
-      // iOS opens its keyboard most reliably inside the trusted touchend.
-      if(g.source==="pointer")pendingKeyboardFocus={target:g.target,at:Date.now()};
-      else showKeyboard(g.target);
+      // Focus while still in the trusted pointerup/touchend, instead of relying
+      // solely on a later compatibility touchend that may never arrive.
+      showKeyboard(g.target);
+      if(g.source==="pointer"&&document.activeElement!==keyboardEntry)pendingKeyboardFocus={target:g.target,at:Date.now()};
     }else if(keyboardEntry&&document.activeElement===keyboardEntry&&!long)hideKeyboard();
   };
   const end=(e,x,y,cancelled=false)=>{
@@ -1372,7 +1439,7 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
     if(!g)return;
     stop(e);flushWheel();blockedUntil=Date.now()+800;
     if(!cancelled && !g.scrolling && !multi)tap(g,x,y);
-    else lastTap=null;
+    else {lastTap=null;pendingKeyboardFocus=null;}
   };
   const options={capture:true,passive:false};
   const isTouchPointer=e=>e.pointerType==="touch" || e.pointerType==="pen" ||
@@ -3331,15 +3398,15 @@ final class AccountWebViewController: UIViewController, UIGestureRecognizerDeleg
       const topupBal = typeof s.topupBalance === 'number' ? s.topupBalance : s.topup_balance;
       const topupTot = typeof s.topupTotal === 'number' ? s.topupTotal : s.topup_total;
       let extraLabel = null, extraValue = null, extraSubtext = null, extraUsedPercent = null;
-      if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && topupBal >= 1000000)) {
+      if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && Number.isFinite(topupBal))) {
         extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim()) || '额外的使用额度';
         if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
           extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
         }
-        const absoluteRemaining = typeof topupBal === 'number' && Number.isFinite(topupBal) && topupBal >= 0 &&
-          (topupBal >= 1000000 || (typeof topupTot === 'number' && Number.isFinite(topupTot) && topupTot >= 1000000 && topupBal <= topupTot));
-        extraValue = absoluteRemaining ? '剩余 ' + (topupBal > 0 && topupBal < 100000 ? '<0.001' : (topupBal / 100000000).toFixed(3)) + ' 亿'
-          : topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
+        const displayPercent = topupVal.match(/(?:已使用|已用|used)[ ]*([0-9]+(?:[.][0-9]+)?)[ ]*%/i);
+        if (displayPercent && Number(displayPercent[1]) <= 100) extraUsedPercent = Math.round(Number(displayPercent[1]));
+        // The raw balance uses internal units; never present it as tokens.
+        extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
         extraSubtext = '从不过期';
       }
       return { planLabel, planValue, planSubtext, planUsedPercent, extraLabel, extraValue, extraSubtext, extraUsedPercent };

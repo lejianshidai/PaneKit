@@ -1,4 +1,12 @@
 export const english = {
+  "群聊头像同步与个人资料": "Synced group avatars and personal profile",
+  "修复 Muse 额度单位和进度条": "Corrected Muse quota units and progress bars",
+
+  "我的资料": "My profile",
+  "个人头像与名字": "Avatar & name",
+  "显示名字": "Display name",
+  "仅保存在本机，用于聊天显示。": "Stored locally for chat display only.",
+
   "iOS 表单只在主动点击输入框后打开键盘": "iOS form keyboard opens only when tapping a field",
   "新增日语与韩语界面": "Added Japanese and Korean interface languages",
   "账号与用量": "Accounts & usage",

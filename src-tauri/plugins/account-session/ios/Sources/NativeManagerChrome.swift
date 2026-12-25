@@ -34,7 +34,7 @@ private let providerPNG: [String:String] = [
 final class DiehaoTabBar: UITabBar, UITabBarDelegate {
   var onPick: ((Int)->Void)?
   private var lastPick = -1
-  func configure(labels:[String], selected:Int, badges:[String] = []) {
+  func configure(labels:[String], selected:Int, badges:[String] = [], updateBadges:[Bool] = []) {
     delegate = self
     if items?.map({ $0.title ?? "" }) != labels {
       let icons = ["person.2","square.on.square","gearshape"]
@@ -46,7 +46,11 @@ final class DiehaoTabBar: UITabBar, UITabBarDelegate {
     guard let entries = items, entries.indices.contains(selected) else { return }
     for (index,item) in entries.enumerated() {
       item.tag = index
-      item.badgeValue = badges.indices.contains(index) && !badges[index].isEmpty ? badges[index] : nil
+      let available=updateBadges.indices.contains(index) && updateBadges[index]
+      let unread=badges.indices.contains(index) ? badges[index] : ""
+      item.badgeValue = available ? "" : (unread.isEmpty ? nil : unread)
+      item.badgeColor = .systemRed
+      item.accessibilityValue = available ? AccountSessionLanguage.text("发现新版本","Update available","新しいバージョン","새 버전 사용 가능") : nil
     }
     if selectedItem !== entries[selected] { selectedItem = entries[selected] }
     lastPick = selected
@@ -56,6 +60,23 @@ final class DiehaoTabBar: UITabBar, UITabBarDelegate {
     lastPick = item.tag
     onPick?(item.tag)
   }
+}
+
+// A UIView mask is used directly on the blur view. UIGlassEffect draws its
+// own specular rim, which makes a full-height sliding drawer look outlined.
+private final class PaneDrawerFadeMask: UIView {
+  override class var layerClass: AnyClass { CAGradientLayer.self }
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    guard let gradient = layer as? CAGradientLayer else { return }
+    gradient.startPoint = CGPoint(x: 0, y: 0.5)
+    gradient.endPoint = CGPoint(x: 1, y: 0.5)
+    gradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.18).cgColor,
+                       UIColor.black.withAlphaComponent(0.60).cgColor, UIColor.black.cgColor]
+    gradient.locations = [0, 0.08, 0.19, 0.32]
+    isUserInteractionEnabled = false
+  }
+  required init?(coder: NSCoder) { return nil }
 }
 
 // Only installed on the manager-owned web view. No remote account site has access.
@@ -78,6 +99,8 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
   private let systemTabs = DiehaoTabBar()
   private var chrome: [UIView] = []
   private var drawerView: UIView?
+  private var drawerBackdrop: UIVisualEffectView?
+  private var drawerBlurAnimator: UIViewPropertyAnimator?
   private var drawerRows: [(UIButton, String, String)] = []
   private var platformKey = ""
   private var categoryButtons: [(String, UIButton)] = []
@@ -103,6 +126,36 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
   // manager drawer once. If the bridge arrives mid-gesture, use the last
   // distance immediately rather than starting a separate entrance animation.
   private func travel(_ host:UIView) -> CGFloat { max(1, host.bounds.width * 0.78) }
+  private func removeDrawerBackdrop() {
+    drawerBlurAnimator?.stopAnimation(true)
+    drawerBlurAnimator=nil
+    drawerBackdrop?.removeFromSuperview()
+    drawerBackdrop=nil
+  }
+  private func prepareDrawerBackdrop(_ host: UIView, theme: String) {
+    if let existing=drawerBackdrop, existing.superview === host { return }
+    removeDrawerBackdrop()
+    guard !UIAccessibility.isReduceTransparencyEnabled else { return }
+    let backdrop=UIVisualEffectView(effect:nil)
+    backdrop.frame=host.bounds
+    backdrop.autoresizingMask=[.flexibleWidth,.flexibleHeight]
+    backdrop.isUserInteractionEnabled=false
+    backdrop.accessibilityElementsHidden=true
+    applyStyle(backdrop,theme:theme)
+    host.addSubview(backdrop)
+    drawerBackdrop=backdrop
+    let animator=UIViewPropertyAnimator(duration:1,curve:.linear) {
+      backdrop.effect=UIBlurEffect(style:.systemUltraThinMaterial)
+    }
+    animator.pausesOnCompletion=true
+    animator.startAnimation()
+    animator.pauseAnimation()
+    animator.fractionComplete=0
+    drawerBlurAnimator=animator
+  }
+  private func updateDrawerBlur(_ progress:CGFloat) {
+    drawerBlurAnimator?.fractionComplete=min(1,max(0,progress))*0.72
+  }
   private func beginOpening(_ host:UIView, window:AccountWebViewController?) -> Bool {
     guard openingHost == nil, !settlingDrawer, !closingAwaitingBridge, drawerView == nil else { return false }
     openingHost = host
@@ -110,12 +163,14 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     openingRelease = nil
     openingToken = UUID()
     Self.windowHost = window
+    prepareDrawerBackdrop(host,theme:lastTheme)
     if window != nil { AccountSessionCoordinator.shared.showAccountSwitcher() }
     else { webView?.evaluateJavaScript("window.__maamOpenManagerDrawer?.()",completionHandler:nil) }
     let token = openingToken
     DispatchQueue.main.asyncAfter(deadline:.now()+1.2) { [weak self] in
       guard let self=self, self.openingToken == token, self.openingHost != nil, self.drawerView == nil else { return }
       self.resetOpening()
+      self.removeDrawerBackdrop()
       Self.windowHost = nil
       self.webView?.evaluateJavaScript("window.__maamCloseIosWindowSwitcher?.()",completionHandler:nil)
     }
@@ -135,6 +190,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
   private func updateOpening(_ distance:CGFloat) {
     guard let host=openingHost,openingRelease == nil else { return }
     openingDistance=min(travel(host),max(0,distance))
+    updateDrawerBlur(openingDistance/travel(host))
     if let drawer=drawerView,drawer.superview === host {
       drawer.transform=CGAffineTransform(translationX:travel(host)-openingDistance,y:0)
     }
@@ -165,6 +221,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       else {
         self.closingAwaitingBridge=true
         drawer.removeFromSuperview()
+        self.removeDrawerBackdrop()
         self.drawerView=nil
         Self.windowHost=nil
         self.webView?.evaluateJavaScript("window.__maamCloseIosWindowSwitcher?.()",completionHandler:nil)
@@ -172,9 +229,9 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       }
     }
     if UIAccessibility.isReduceMotionEnabled {
-      drawer.transform=destination;finish(true)
+      drawer.transform=destination;updateDrawerBlur(open ? 1 : 0);finish(true)
     }else{
-      UIView.animate(withDuration:0.22,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{drawer.transform=destination},completion:finish)
+      UIView.animate(withDuration:0.22,delay:0,options:[.beginFromCurrentState,.curveEaseOut],animations:{drawer.transform=destination;self.updateDrawerBlur(open ? 1 : 0)},completion:finish)
     }
   }
 
@@ -194,7 +251,7 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     guard let drawer=drawerView,let host=drawer.superview, !settlingDrawer,openingHost == nil else { return }
     let offset=max(0,min(travel(host),gesture.translation(in:host).x))
     switch gesture.state {
-    case .began,.changed: drawer.transform=CGAffineTransform(translationX:offset,y:0)
+    case .began,.changed: drawer.transform=CGAffineTransform(translationX:offset,y:0);updateDrawerBlur(1-offset/travel(host))
     case .ended,.cancelled,.failed:
       let close=gesture.state == .ended && (offset>=travel(host)*0.42 || (offset>=20 && gesture.velocity(in:host).x>500))
       settleDrawer(open:!close)
@@ -334,7 +391,8 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
       applyStyle(systemTabs,theme:theme)
       systemTabs.configure(labels:tabs.map { $0["label"] as? String ?? "" },
         selected:tabs.firstIndex(where:{ $0["selected"] as? Bool == true }) ?? 1,
-        badges:tabs.map { $0["badge"] as? String ?? "" })
+        badges:tabs.map { $0["badge"] as? String ?? "" },
+        updateBadges:tabs.map { $0["updateBadge"] as? Bool ?? false })
       systemTabs.onPick = { [weak self] index in
         guard tabs.indices.contains(index), let id = tabs[index]["id"] as? Int else { return }
         if index == 1, let identity = data["resume"] as? [String:String],
@@ -373,9 +431,13 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
         showDrawer(data, on: Self.windowHost?.view ?? host, webView: wv, theme: theme)
         lastDrawerKey = key
       } else if let drawerView = drawerView {
+        if let backdrop=drawerBackdrop, backdrop.superview === drawerView.superview {
+          backdrop.superview?.bringSubviewToFront(backdrop)
+        }
         drawerView.superview?.bringSubviewToFront(drawerView)
       }
     } else {
+      removeDrawerBackdrop()
       drawerView?.removeFromSuperview()
       drawerView = nil
       settlingDrawer=false
@@ -395,16 +457,19 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
   private func showDrawer(_ data: [String: Any], on host: UIView, webView: WKWebView, theme: String) {
     drawerView?.removeFromSuperview()
     drawerRows.removeAll()
+    let isInteractive = openingHost === host
+    prepareDrawerBackdrop(host,theme:theme)
+    updateDrawerBlur(isInteractive ? openingDistance/travel(host) : 1)
     let wrapper = UIView(frame: host.bounds)
     wrapper.autoresizingMask = [.flexibleWidth,.flexibleHeight]
     applyStyle(wrapper, theme: theme)
     host.addSubview(wrapper)
     drawerView = wrapper
-    let material = UIVisualEffectView(effect:glassEffect())
-    material.layer.cornerRadius = 28
-    material.layer.cornerCurve = .continuous
+    // Native adaptive blur without a glass capsule border. Glass buttons stay native.
+    let material = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
     material.frame = wrapper.bounds
-    let isInteractive = openingHost === host
+    material.backgroundColor = .clear
+    material.layer.borderWidth = 0
     if isInteractive {
       wrapper.transform=CGAffineTransform(translationX:travel(host)-openingDistance,y:0)
       wrapper.isUserInteractionEnabled=false
@@ -416,13 +481,9 @@ final class NativeManagerChrome: NSObject, WKScriptMessageHandler, UISearchBarDe
     material.isUserInteractionEnabled = false
     wrapper.addSubview(material)
     // A transparent gradient on the material, never a painted colored backdrop.
-    let gradient = CAGradientLayer()
-    gradient.frame = material.bounds
-    gradient.startPoint = CGPoint(x:0,y:0.5)
-    gradient.endPoint = CGPoint(x:1,y:0.5)
-    gradient.colors = [UIColor.clear.cgColor,UIColor.black.cgColor,UIColor.black.cgColor]
-    gradient.locations = [0.16,0.24,1]
-    material.layer.mask = gradient
+    let fadeMask = PaneDrawerFadeMask(frame: material.bounds)
+    fadeMask.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+    material.mask = fadeMask
     material.autoresizingMask = [.flexibleHeight,.flexibleWidth]
     wrapper.accessibilityViewIsModal = true
     let panel = UIView()

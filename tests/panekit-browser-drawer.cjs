@@ -35,7 +35,7 @@ for(const [width,height] of [[320,568],[393,852],[430,932]]){
  const e=await edge.boundingBox();const x=e.x+e.width-3,y=e.y+Math.min(e.height/2,180);
  const cdp=await ctx.newCDPSession(page);
  const touch=(type,x,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'||type==='touchCancel'?[]:[{x,y,id:1}]});
- const measure=async()=>panel.evaluate(p=>({translate:new DOMMatrix(getComputedStyle(p).transform).m41,width:p.getBoundingClientRect().width}));
+ const measure=async()=>panel.evaluate(async p=>{ await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))); return {translate:new DOMMatrix(getComputedStyle(p).transform).m41,width:p.getBoundingClientRect().width}; });
  const start=async()=>{await touch('touchStart',x,y);await touch('touchMove',x-24,y);await panel.waitFor();};
  await start();
  let a=await measure();assert(Math.abs(a.width-a.translate-24)<4,JSON.stringify(a));

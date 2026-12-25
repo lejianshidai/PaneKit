@@ -8,7 +8,7 @@ function localized(l,k,...args){return (localeDict(l)[k]||k).replace(/\{(\d+)\}/
 const state={platform:'ios',stateVersion:1,providers:[{id:'muse',name:'Muse',shortName:'Muse',enabled:true,statusText:'',entryUrl:'https://muse.ai/',homepageUrl:'https://muse.ai/',callbackOrigins:[],verifiedMethods:[]}],accounts:[],selectedProviderId:'muse',activeAccount:null,switchingAccount:null,warmAccounts:[],lastCommitted:null,pendingCleanup:[],conflicts:[],notice:null,modalActive:false,settings:{minimizeToTray:false,globalShortcut:'',autoApprove:false,isolateSameProxyKeepAlive:false,silentSyncIntervalMins:15,translationEngine:'free',translationTargetLang:'en',translationSecondaryLang:'en',replyNotificationEnabled:true,replySoundEnabled:true},globalShortcutActive:false,globalShortcutError:null,groupChats:[],activeGroupId:null,externalAgents:[],proxyPools:[],accountErrors:[],customProviders:[],promptTemplates:[],notes:[]};
 state.providers.push({id:'hark',name:'Hark',shortName:'Hark',enabled:true,statusText:'',entryUrl:'https://hark.example/',homepageUrl:'https://hark.example/',callbackOrigins:[],verifiedMethods:[]},{id:'cue',name:'Cue',shortName:'Cue',enabled:true,statusText:'',entryUrl:'https://cue.example/',homepageUrl:'https://cue.example/',callbackOrigins:[],verifiedMethods:[]});
 const acct=(id,provider,alias,rest={})=>({providerId:provider,uuid:id,alias,createdAtMs:100,autoAlias:false,proxyUrl:null,timezone:null,avatarUrl:null,quotaText:null,quotaPercent:null,quotaDetail:null,authState:'authenticated',cookieExpiresAtMs:null,cookieSessionOnly:false,...rest});
-state.accounts=[acct('a','hark','Example Hark',{quotaPercent:100,quotaText:'已使用 0%'}),acct('b','muse','an-extremely-long-fake-email-address@example.com',{quotaPercent:88,quotaText:'已使用 12%',quotaDetail:{planLabel:'每日额度',planValue:'12%',planSubtext:'明天 08:00 重置',planUsedPercent:12,extraLabel:'额外的使用额度',extraValue:'剩余 4.250 亿',extraSubtext:'从不过期',extraUsedPercent:58}}),acct('c','muse','Second Muse',{quotaPercent:null}),acct('d','cue','Expired test',{authState:'logged_out'}),acct('e','muse','Quota warning',{quotaPercent:3,cookieExpiresAtMs:Date.now()+10*60000})];
+state.accounts=[acct('a','hark','Example Hark',{quotaPercent:100,quotaText:'已使用 0%'}),acct('b','muse','an-extremely-long-fake-email-address@example.com',{quotaPercent:75,quotaText:'已使用 25%',quotaDetail:{planLabel:'每日额度',planValue:'25%',planSubtext:'明天 08:00 重置',planUsedPercent:25,extraLabel:'额外的使用额度',extraValue:'已使用 4%（剩余 299 亿个词元）',extraSubtext:'从不过期',extraUsedPercent:4}}),acct('c','muse','Second Muse',{quotaPercent:null}),acct('d','cue','Expired test',{authState:'logged_out'}),acct('e','muse','Quota warning',{quotaPercent:3,cookieExpiresAtMs:Date.now()+10*60000})];
 state.activeAccount={providerId:'hark',uuid:'a'};
 state.selectedProviderId='hark';
 (async()=>{
@@ -22,7 +22,7 @@ for(const lang of (process.env.PANEKIT_TEST_LOCALES||'zh-CN,en').split(','))for(
    localStorage.setItem('maam_language',lang);
    let n=0;const callbacks=new Map();
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{windowLabel:'main',label:'main'}},transformCallback:f=>{callbacks.set(++n,f);return n},unregisterCallback:n=>callbacks.delete(n),convertFileSrc:p=>p,invoke:async(cmd,args)=>{
-    if(cmd==='refresh_dashboard_quotas'){await new Promise(r=>setTimeout(r,500));state.accounts.find(a=>a.uuid==='b').quotaDetail.extraValue='剩余 3.5 亿';state.stateVersion++;return {snapshot:state,refreshed:[{providerId:'muse',uuid:'b'}],failed:[{providerId:'muse',uuid:'c'}],cuePending:0};}
+    if(cmd==='refresh_dashboard_quotas'){await new Promise(r=>setTimeout(r,500));state.accounts.find(a=>a.uuid==='b').quotaDetail.extraValue='剩余 3.5 亿个词元';state.stateVersion++;return {snapshot:state,refreshed:[{providerId:'muse',uuid:'b'}],failed:[{providerId:'muse',uuid:'c'}],cuePending:0};}
     if(cmd==='get_manager_state'||cmd==='trigger_quota_sync'||cmd==='switch_account')return state;
     if(cmd==='plugin:event|listen')return ++n;
     if(/get_.*(version|language)/.test(cmd))return '2.8.1';
@@ -63,15 +63,18 @@ for(const lang of (process.env.PANEKIT_TEST_LOCALES||'zh-CN,en').split(','))for(
    return {overflow:scroll.scrollWidth-scroll.clientWidth,within:[...el.querySelectorAll('.pk-quota-card,.pk-quota-filter,.pk-quota-overview')].every(n=>{const b=n.getBoundingClientRect();return b.left>=r.left-1&&b.right<=r.right+1;}),height:scroll.clientHeight,header:el.querySelector('.pk-quota-header').getBoundingClientRect().height};
  });
  assert(status.within&&status.overflow<=1&&status.height>150,JSON.stringify(status));
- assert.equal(await page.locator('.pk-quota-card .pk-quota-track[aria-valuenow="12"]').count(),1);
- assert.equal(await page.locator('.pk-quota-card .pk-quota-track[aria-valuenow="0"]').count(),1);
+ assert.equal(await page.locator('.pk-quota-card .pk-quota-track[value="25"]').count(),1);
+ assert.equal(await page.locator('.pk-quota-card .pk-quota-track[value="0"]').count(),1);
+ assert.equal(await page.locator('.pk-quota-card progress[value="4"]').count(),1);
+ assert.equal(await page.locator('.pk-quota-card progress[value="25"]').evaluate(e=>e.position),.25);
+ assert.equal(await page.locator('.pk-quota-card progress[value="4"]').evaluate(e=>e.position),.04);
  await page.locator('#pk-dash-provider-select').selectOption('muse');assert.equal(await page.locator('.pk-quota-card').count(),3);
  await page.locator('[data-dash-status="alerts"]').click();assert.equal(await page.locator('.pk-quota-card').count(),1);
  await page.locator('[data-dash-status="all"]').click();await page.locator('#pk-dash-provider-select').selectOption('all');
  const more=page.locator('.pk-quota-more summary').first();await more.click();
  assert(await page.locator('.pk-quota-more[open] [data-remove-uuid]').first().isVisible());
  await more.click();
- assert((await page.locator('.pk-quota-dashboard').innerText()).includes('4.25'));
+ assert((await page.locator('.pk-quota-dashboard').innerText()).includes('299'));
  await page.locator('#dash-refresh-all-btn').click();assert(await page.locator('#dash-refresh-all-btn').isDisabled());
  await page.waitForFunction(()=>!document.querySelector('#dash-refresh-all-btn').disabled);
  assert.equal(await page.locator('.pk-quota-card').count(),5);

@@ -18,6 +18,7 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  const ctx=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,isMobile:true,hasTouch:true,colorScheme:theme,locale:lang});
  await ctx.addInitScript(({state,lang})=>{
    localStorage.setItem('maam_language',lang);
+   localStorage.setItem('panekit.account.avatar.1:'+JSON.stringify(['muse','b']),'preset:sky');
    let n=0;const callbacks=new Map();
    window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{windowLabel:'main',label:'main'}},transformCallback:f=>{callbacks.set(++n,f);return n},unregisterCallback:n=>callbacks.delete(n),convertFileSrc:p=>p,invoke:async(cmd,args)=>{
     if(cmd==='select_group_chat'){state.activeGroupId=args.groupId;state.activeAccount=null;return state;} if(cmd==='update_group_workflow'){state.groupChats[0].workflowMode=args.workflowMode;state.groupChats[0].maxRelayHops=args.maxRelayHops;return state;} if(cmd==='get_manager_state'||cmd==='trigger_quota_sync'||cmd==='switch_account')return state;
@@ -41,6 +42,15 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  const nav=page.locator('[data-mobile-tab="tools"],[data-tab="tools"]').first();
  if(!await nav.count()){console.log('NAV',await page.locator('body').innerText(),await page.locator('nav').innerHTML());throw Error('no tools navigation');}
  await nav.click();
+ await page.locator('#pk-profile-btn').click();
+ await page.locator('#pk-profile-name').fill('My test name');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jT2sAAAAASUVORK5CYII=','base64');
+ await page.locator('#pk-profile-file').setInputFiles({name:'test.png',mimeType:'image/png',buffer:png});
+ await page.locator('.pk-profile-photo img[src^="data:image/jpeg"]').waitFor();
+ await page.locator('#pk-profile-save').click();
+ await page.locator('.pk-profile-editor').waitFor({state:'detached'});
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('panekit.user.profile.1')));
+ assert.equal(saved.name,'My test name');assert(saved.avatar.startsWith('data:image/jpeg'));
  await page.locator('#ios-workspace-collab').click();
  const row=page.locator('[data-select-group-id="g1"]');
  await row.waitFor();
@@ -53,6 +63,12 @@ for(const lang of ['zh-CN','en'])for(const theme of ['light','dark']){
  await page.waitForTimeout(850);
  await row.click();
  await page.locator('.pk-ios-group-composer').waitFor({timeout:5000});
+ const own=page.locator('[data-msg-id="u"]');
+ assert.equal(await own.locator('.pk-own-message-name').innerText(),'My test name');
+ assert.equal(await own.locator('.chat-user-avatar img').getAttribute('src'),saved.avatar);
+ const muse=page.locator('[data-msg-id="m2"] .group-msg-avatar-btn .avatar');
+ assert((await muse.locator('img').getAttribute('src')).startsWith('data:image/png'));
+ assert.equal(Math.round((await muse.boundingBox()).width),40);
  assert.equal(await page.locator('[data-stop-group-relay],#group-stop-relay-btn').count(),1);
  for(const id of ['group-attach-btn','group-template-btn','group-note-btn','group-chat-input','group-send-btn','pk-group-workflow-toggle','wx-group-target-popover-btn'])assert.equal(await page.locator('#'+id).count(),1,id);
  const size=await page.locator('.pk-ios-group-composer').evaluate(el=>({height:el.getBoundingClientRect().height,width:el.clientWidth,scroll:el.scrollWidth,toolbarOverflow:el.querySelector('.pk-group-compact-toolbar').scrollWidth-el.querySelector('.pk-group-compact-toolbar').clientWidth}));

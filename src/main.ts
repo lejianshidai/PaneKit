@@ -564,6 +564,7 @@ type ModalMode =
       orderDraft: string[];
       hiddenDraft: string[];
     }
+  | { kind: "pk-profile"; name: string; avatar: string; processing?: boolean; error?: string }
   | { kind: "group-actions"; group: GroupChatRecord }
   | { kind: "delete-group"; group: GroupChatRecord }
   | { kind: "notes-mobile"; query: string }
@@ -8163,8 +8164,19 @@ function shouldShowChatTimeDivider(prevMs: number | null, currMs: number): boole
   );
 }
 
+const pkProfileKey = "panekit.user.profile.1";
+function readPkProfile(): { name: string; avatar: string } {
+  try {
+    const v = JSON.parse(localStorage.getItem(pkProfileKey) || "{}");
+    return {name: typeof v.name === "string" ? v.name.trim().slice(0, 40) : "",
+      avatar: typeof v.avatar === "string" && avatarDataUrl(v.avatar) ? v.avatar : ""};
+  } catch { return {name:"",avatar:""}; }
+}
+function ownDisplayName(): string { return readPkProfile().name || t("我"); }
 function renderUserAvatarHtml(): string {
-  return `<div class="chat-user-avatar" aria-hidden="true">${ICON_ME}</div>`;
+  const profile = readPkProfile();
+  const image = avatarDataUrl(profile.avatar);
+  return `<div class="chat-user-avatar ${image?"has-photo":""}" title="${escapeHtml(ownDisplayName())}">${image?`<img src="${escapeHtml(image)}" alt="" draggable="false"/>`:ICON_ME}</div>`;
 }
 
 function groupHasNeedsAuth(group: GroupChatRecord): boolean {
@@ -8856,8 +8868,12 @@ function processMuseCutoutAvatarAsync(rawUrl: string): void {
 }
 
 function resolveAccountAvatarUrl(
-  acc?: { providerId?: string; avatarUrl?: string | null } | null
+  acc?: { providerId?: string; uuid?: string; avatarUrl?: string | null } | null
 ): string | undefined {
+  if (acc?.providerId && acc.uuid) {
+    const custom = avatarDataUrl(readAvatar({providerId:acc.providerId,uuid:acc.uuid}));
+    if (custom) return custom;
+  }
   if (acc?.avatarUrl) {
     if (
       acc.providerId === "muse" &&
@@ -9595,6 +9611,7 @@ function formatProgressSummary(evt: UpdateProgressEvent): string {
 
 async function runCheckForUpdates(silent: boolean): Promise<void> {
   if (updateState.checking || updateState.installing) return;
+  const previousAvailability=Boolean(updateState.result?.hasUpdate || updateState.result?.hotUpdateAvailable || updateState.result?.graceUpdateRequired || updateState.result?.forceUpdateRequired);
   updateState.checking = true;
   if (!silent) {
     updateState.error = null;
@@ -9622,6 +9639,7 @@ async function runCheckForUpdates(silent: boolean): Promise<void> {
     updateState.checking = false;
     if (
       !silent ||
+      previousAvailability ||
       updateState.result?.hasUpdate ||
       updateState.result?.hotUpdateAvailable ||
       updateState.result?.graceUpdateRequired ||
@@ -10134,7 +10152,7 @@ function renderUpdateModal(): string {
   }
 
   if (ios) {
-    const items = ["系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面", "iOS 表单只在主动点击输入框后打开键盘"];
+    const items = ["群聊头像同步与个人资料","修复 Muse 额度单位和进度条","系统设置和工具箱功能直接显示", "补齐英文界面和备份提示", "新增版本更新介绍与新版 IPA 下载", "Muse 浏览器触控滚动、紧凑接管栏及低延迟输入", "修复浏览器滑动误选文字，区分点击、长按和双指操作", "修复移动端设置文字裁切及窄屏按钮布局", "重新设计移动端额度看板", "优化外部 API 与 CLI 表单和复选框", "普通弹窗支持向下滑动收起", "精简群聊输入区并补充删除群聊入口", "账号窗口加载和状态栏同步日夜主题", "强化窗口悬浮球日夜模式辨识度", "账号长按编辑、自定义头像及 Muse 形象", "Muse 远程键盘与接管界面黑边、鼠标指针优化", "新增 Perplexity 独立网页账号与切换", "悬浮球改为无图案玻璃圆球", "Muse 远程画面智能黑边适配与指针优化", "新增账号时选择头像，账号管理同步显示", "Muse 额外额度显示剩余亿数，刷新等待实际结果", "新增日语与韩语界面", "iOS 表单只在主动点击输入框后打开键盘"];
     bodyHtml += `<div class="update-notes"><strong>${tHtml("本版本更新内容")} · v${escapeHtml(PANEKIT_VERSION)}</strong><ul>${items.map(item=>`<li>${tHtml(item)}</li>`).join("")}</ul></div>`;
     bodyHtml += `<div class="modal-desc">${tHtml("新版 IPA 需使用自签工具以相同签名和应用标识覆盖安装；不要先卸载旧版，建议先备份账号。")}</div>`;
   }
@@ -10248,6 +10266,18 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   }
   if (modal.kind === "update") {
     return renderUpdateModal();
+  }
+  if (modal.kind === "pk-profile") {
+    const m = modal;
+    const image = avatarDataUrl(m.avatar);
+    return `<div class="${modalOverlayClass()}" role="dialog" aria-modal="true"><div class="modal-card pk-profile-editor">
+      <div class="modal-title">${tHtml("我的资料")}</div>
+      <div class="pk-profile-preview"><span class="pk-profile-photo">${image?`<img src="${escapeHtml(image)}" alt=""/>`:ICON_ME}</span><button class="btn" id="pk-profile-upload" type="button" ${m.processing?"disabled":""}>${tHtml("上传头像")}</button><button class="btn" id="pk-profile-clear" type="button" ${m.processing?"disabled":""}>${tHtml("默认头像")}</button><input hidden type="file" id="pk-profile-file" accept="image/*"/></div>
+      <label for="pk-profile-name">${tHtml("显示名字")}</label><input class="modal-input" id="pk-profile-name" maxlength="40" value="${escapeHtml(m.name)}" placeholder="${tHtml("我")}" autocomplete="off"/>
+      <p class="modal-desc">${tHtml("仅保存在本机，用于聊天显示。")}</p>
+      ${m.error?`<p class="modal-desc" role="alert">${escapeHtml(m.error)}</p>`:""}
+      <div class="modal-footer"><button class="btn" id="modal-cancel-btn" type="button">${tHtml("取消")}</button><button class="btn primary" id="pk-profile-save" type="button" ${m.processing?"disabled":""}>${tHtml("保存")}</button></div>
+    </div></div>`;
   }
   if (modal.kind === "thanks") {
     const info = modal.data;
@@ -14549,13 +14579,15 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
         const used = pct(d?.planUsedPercent) ?? (pct(acc.quotaPercent) !== null ? 100 - pct(acc.quotaPercent)! : null);
         const extraUsed = pct(d?.extraUsedPercent);
         const meter = (value: number, label: string, tone: string, amount?: string) =>
-          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(amount??t("已用 {0}%",value))}</strong></div><div class="pk-quota-track" role="progressbar" aria-label="${escapeHtml(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${value}"><i style="width:${value}%"></i></div></div>`;
+          `<div class="pk-quota-meter ${tone}"><div class="pk-quota-meter-head"><span>${escapeHtml(label)}</span><strong>${escapeHtml(amount??t("已用 {0}%",value))}</strong></div>${amount?`<div class="pk-quota-consumed">${escapeHtml(t("已用 {0}%",value))}</div>`:""}<progress class="pk-quota-track pk-quota-progress" aria-label="${escapeHtml(label)}" max="100" value="${value}"></progress></div>`;
         const quotaTone = quotaState.status === "critical" || (used ?? 0) >= 95 ? "danger" :
           quotaState.status === "low" || (used ?? 0) >= 80 ? "warn" : "ok";
         const quotaHtml = used !== null ? meter(used, d?.planLabel ? tBackend(d.planLabel) : t("额度"), quotaTone)
           : `<div class="pk-quota-no-data"><span>${tHtml("额度")}</span><strong>${escapeHtml(acc.quotaText ? tBackend(acc.quotaText) : pres.state === "limited" ? t("已耗尽") : t("暂无额度数据"))}</strong></div>`;
         const isMuse=acc.providerId==="muse";
-        const remainingYi=isMuse?museRemainingYi(d?.extraValue):null;
+        // The old version formatted internal units as "剩余 X 亿". Hide those legacy cached values until the service reports the actual balance.
+        const legacyMuseBalance = /^剩余 (?:<)?[0-9.]+ 亿$/.test(d?.extraValue ?? "");
+        const remainingYi=isMuse && !legacyMuseBalance ? museRemainingYi(d?.extraValue):null;
         const extraAmount=remainingYi!==null?t("剩余 {0} 亿",remainingYi):t("剩余额度未知");
         const extraHtml = isMuse && (d?.extraLabel||d?.extraValue||extraUsed!==null)
           ? extraUsed!==null ? meter(extraUsed,d?.extraLabel?tBackend(d.extraLabel):t("额外额度"),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok",extraAmount)
@@ -14563,7 +14595,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           : extraUsed!==null&&d?.extraLabel?meter(extraUsed,tBackend(d.extraLabel),extraUsed>=95?"danger":extraUsed>=80?"warn":"ok"):"";
         const failedRefresh=dModal.refreshFailedKeys?.includes(`${acc.providerId}:${acc.uuid}`);
         const issue = alerts.find(al => al.acc.uuid === acc.uuid && al.acc.providerId === acc.providerId);
-        const statusLine = custom ? t("不校验") : ck?.shortText ?? (acc.authState === "logged_out" ? t("未登录") : acc.authState === "authenticated" ? t("有效期未知") : t("待检测"));
+        const statusLine = custom ? "" : ck?.tone === "expired" || ck?.tone === "critical" || ck?.tone === "warn" ? ck.shortText : acc.authState === "logged_out" ? t("未登录") : "";
         const resetLine = pres.resetText ? (/(重置|reset)/i.test(pres.resetText) ? pres.resetText : t("重置: {0}",pres.resetText)) : "";
         const alias = escapeHtml(localizeAccountAlias(acc.alias));
         const pid = escapeHtml(acc.providerId), uid = escapeHtml(acc.uuid);
@@ -14577,7 +14609,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
           ${failedRefresh?`<div class="pk-quota-issue">${tHtml("本次查询失败，保留上次数据")}</div>`:""}
           ${issue ? `<div class="pk-quota-issue">${escapeHtml(issue.issueText)}</div>` : ""}
           <div class="pk-quota-footer">
-            <div class="pk-quota-meta">${resetLine ? `<span>${escapeHtml(resetLine)}</span>` : ""}<span class="${ck?.tone === "expired" || ck?.tone === "critical" ? "warn" : ""}">${escapeHtml(statusLine)}</span></div>
+            <div class="pk-quota-meta">${resetLine ? `<span>${escapeHtml(resetLine)}</span>` : ""}${statusLine ? `<span class="${ck?.tone === "expired" || ck?.tone === "critical" ? "warn" : ""}">${escapeHtml(statusLine)}</span>` : ""}</div>
             <button class="pk-quota-switch" data-dash-switch-provider="${pid}" data-dash-switch-uuid="${uid}" type="button">${tHtml("切换")}</button>
           </div>
           <details class="pk-quota-more"><summary aria-label="${tHtml("更多操作")}" title="${tHtml("更多操作")}">${ICON_MORE_DOTS}</summary>
@@ -14605,7 +14637,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   <div class="pk-quota-stat ${alertAccCount ? "warn" : ""}"><span>${tHtml("限额 / 异常")}</span><strong>${alertAccCount}</strong></div>
                   <div class="pk-quota-stat ${expiringCookieCount ? "warn" : ""}"><span>${tHtml("登录临期")}</span><strong>${expiringCookieCount}</strong></div>
                 </div>
-                <div class="pk-quota-track availability" role="img" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}"><i style="width:${availablePct}%"></i></div>
+                <progress class="pk-quota-track pk-quota-progress availability" aria-label="${tHtml("可用账号")} ${availableCount} / ${allAccs.length}" max="100" value="${availablePct}"></progress>
               </section>
               ${state.accounts.some(a=>a.providerId==="perplexity") ? `<p class="modal-hint">${tHtml("Perplexity 网页账号暂不计入额度统计。")}</p>` : ""}
               ${dModal.refreshingAll?`<p class="modal-hint" role="status">${tHtml("正在查询各账号额度…")}</p>`:dModal.refreshMessage?`<p class="modal-hint" role="status">${escapeHtml(dModal.refreshMessage)}</p>`:""}
@@ -16276,6 +16308,7 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
   // The old routes still render the same complete list if restored from a parked session.
   const section=(title:string,content:string)=>`<h2 class="pk-settings-group-title">${tHtml(title)}</h2><section aria-label="${tHtml(title)}">${content}</section>`;
   const body=[
+    section("我的资料",`${row("accounts","个人头像与名字","pk-profile-btn",escapeHtml(ownDisplayName()))}`),
     section("账号与用量",`
       ${row("accounts","账号管理",":contacts")}
       ${row("sync","账号备份","pk-backup-btn")}
@@ -16287,7 +16320,7 @@ function renderIosWorkspace(state: ManagerSnapshot, unread=0, page: MobileTab="t
       ${row("theme","外观","theme-toggle-btn",themeLabel(themeMode))}
       ${row("globe","界面语言","pk-language-btn",languageNativeName(getLanguage()))}
       ${row("system","应用设置","settings-btn")}
-      ${row("sync","版本更新","check-update-btn",updateState.result?.hasUpdate ? tHtml("新版 v{0}",escapeHtml(updateState.result.latestVersion)) : `v${PANEKIT_VERSION}`)}
+      ${row("sync","版本更新","check-update-btn",updateState.result?.hasUpdate ? `<span class="pk-version-available"><i class="pk-version-dot" aria-hidden="true"></i>${tHtml("新版 v{0}",escapeHtml(updateState.result.latestVersion))}</span>` : `v${PANEKIT_VERSION}`)}
       ${row("sync","加密同步","sync-btn")}
       ${row("globe","隔离站点","open-custom-provider-btn")}
       ${supportsAccountProxy(state.platform)?row("proxy","代理池","proxy-pool-btn"):""}`),
@@ -19131,7 +19164,7 @@ function renderGroupMessagesHtml(
                   ? (() => {
                       const qSender =
                         quotedRefMsg.role === "user"
-                          ? t("我")
+                          ? ownDisplayName()
                           : resolveGroupMessageSenderName(state, quotedRefMsg);
                       const qSnippet = quotedRefMsg.content.trim()
                         ? quotedRefMsg.content.replace(/\s+/g, " ").trim().slice(0, 120)
@@ -19153,6 +19186,7 @@ function renderGroupMessagesHtml(
                 ${timeDividerHtml}
                 <div class="group-msg user" data-msg-id="${escapeHtml(msg.id)}">
                   <div class="group-msg-user-col">
+                    ${readPkProfile().name?`<span class="pk-own-message-name">${escapeHtml(ownDisplayName())}</span>`:""}
                     <div class="group-bubble user">
                       ${targetSummary}
                       ${quotedRefHtml}
@@ -19956,7 +19990,7 @@ function syncIosNativeChrome(): void {
     const subtitle=(small?.textContent?.trim()||"") + (indicator && !["✓","›"].includes(indicator) ? " · "+indicator : "");
     const labels:Record<string,string>={"v2-manage":"ellipsis","ios-open-drawer":"line.3.horizontal.decrease","ios-primary-back":"chevron.left","ios-new-chat":"plus","ios-window-more":"ellipsis","ios-more-settings":"gearshape","mobile-quick-menu-btn":"plus","ios-chooser-close":"xmark","ios-drawer-close":"xmark","ios-drawer-search":"magnifyingglass","ios-drawer-new":"square.and.pencil","ios-window-add-account":"plus","open-dashboard-btn":"chart.bar","ios-drawer-more":"ellipsis"};
     const icons:Record<string,string>={window:"square.on.square",messages:"person.2",tools:"gearshape",contacts:"person.crop.circle",me:"gearshape"};
-    return {id:index,provider:el.dataset.providerId||"",uuid:el.dataset.switchUuid||"",label:text.replace(/[✓●○›]$/,"").trim(),subtitle,symbol:labels[el.id]||icons[el.dataset.mobileTab||el.dataset.iosGoTab||""]|| (el.hasAttribute("data-ios-window-account")?"person.crop.circle":""),selected:el.classList.contains("active"),badge:el.querySelector(".mobile-nav-badge")?.textContent?.trim()||"",frame:rect(el)};
+    return {id:index,provider:el.dataset.providerId||"",uuid:el.dataset.switchUuid||"",label:text.replace(/[✓●○›]$/,"").trim(),subtitle,symbol:labels[el.id]||icons[el.dataset.mobileTab||el.dataset.iosGoTab||""]|| (el.hasAttribute("data-ios-window-account")?"person.crop.circle":""),selected:el.classList.contains("active"),badge:el.querySelector(".mobile-nav-badge")?.textContent?.trim()||"",updateBadge:Boolean(el.querySelector(".pk-nav-update-dot")),frame:rect(el)};
   };
   const locked=mobileQuickMenuOpen||modal.kind!=="none"||iosChooserOpen||snapshot.conflicts.length>0;
   const keyboard=document.documentElement.classList.contains("ios-kb-open") || (window.visualViewport?.height??innerHeight)<innerHeight-120;
@@ -20197,7 +20231,7 @@ function render(): void {
               <span class="mobile-nav-icon">${ICON_DASHBOARD}</span><span class="mobile-nav-label">${tHtml("窗口")}</span>
             </button>
             <button class="mobile-nav-item ${mobileTab === "tools" ? "active" : ""}" data-mobile-tab="tools" aria-current="${mobileTab === "tools" ? "page" : "false"}" type="button">
-              <span class="mobile-nav-icon">${ICON_SETTINGS}${unreadTotal?renderUnreadBadgeHtml(unreadTotal,"wx-unread-badge mobile-nav-badge"):""}${anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">${tHtml("设置")}</span>
+              <span class="mobile-nav-icon">${ICON_SETTINGS}${unreadTotal?renderUnreadBadgeHtml(unreadTotal,"wx-unread-badge mobile-nav-badge"):""}${hasAppUpdate ? `<span class="update-dot pk-nav-update-dot" role="img" aria-label="${tHtml("发现新版本")}"></span>` : anyGroupNeedsAuth ? `<span class="warn-dot" aria-hidden="true"></span>` : ""}</span><span class="mobile-nav-label">${tHtml("设置")}</span>
             </button>
               </nav>` : "") : `          <nav class="mobile-bottom-nav" ${snapshot.platform !== "ios" ? `data-lg-lens-axis="x"` : ""} aria-label="${tHtml("主导航")}">
             <button class="mobile-nav-item ${mobileTab === "messages" ? "active" : ""}" data-mobile-tab="messages" aria-current="${mobileTab === "messages" ? "page" : "false"}" type="button">
@@ -25018,6 +25052,27 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     }
   }
 
+  document.querySelector("#pk-profile-btn")?.addEventListener("click",()=>{void setModal({kind:"pk-profile",...readPkProfile()});});
+  document.querySelector<HTMLInputElement>("#pk-profile-name")?.addEventListener("input",event=>{
+    if(modal.kind==="pk-profile"){modal.name=(event.target as HTMLInputElement).value;iosSheetDirty=true;}
+  });
+  document.querySelector("#pk-profile-upload")?.addEventListener("click",()=>document.querySelector<HTMLInputElement>("#pk-profile-file")?.click());
+  document.querySelector("#pk-profile-clear")?.addEventListener("click",()=>{
+    if(modal.kind==="pk-profile"&&!modal.processing){modal.avatar="";iosSheetDirty=true;render();}
+  });
+  document.querySelector<HTMLInputElement>("#pk-profile-file")?.addEventListener("change",async e=>{
+    const m=modal, file=(e.target as HTMLInputElement).files?.[0];
+    if(m.kind!=="pk-profile"||m.processing||!file)return;
+    m.processing=true;render();
+    try { const avatar=await prepareAvatar(file); if(modal===m){m.avatar=avatar;m.error=undefined;iosSheetDirty=true;} }
+    catch { if(modal===m)m.error=t("无法读取头像，请选择受支持的图片（16 MB 以内）。"); }
+    finally {m.processing=false;if(modal===m)render();}
+  });
+  document.querySelector("#pk-profile-save")?.addEventListener("click",async()=>{
+    const m=modal;if(m.kind!=="pk-profile"||m.processing)return;
+    try {localStorage.setItem(pkProfileKey,JSON.stringify({name:m.name.trim().slice(0,40),avatar:m.avatar}));iosSheetDirty=false;await closeCurrentModal();}
+    catch {m.error=t("保存失败");render();}
+  });
   document.querySelector("#pk-language-btn")?.addEventListener("click", () => {
     void openSettingsModal("general");
   });
@@ -28250,7 +28305,7 @@ function bindEvents(state: ManagerSnapshot, provider: ProviderInfo): void {
     const stale =
       !updateState.result ||
       (!updateState.result.hasUpdate && Date.now() - updateState.lastCheckedAt > 5 * 60 * 1000);
-    if (stale && !updateState.checking && !updateState.installing) {
+    if ((snapshot?.platform === "ios" || stale) && !updateState.checking && !updateState.installing) {
       await runCheckForUpdates(false);
     }
   });

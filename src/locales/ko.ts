@@ -1,5 +1,13 @@
 // Korean translations: complete static UI locale + exact backend messages.
 export const korean: Readonly<Record<string, string>> = {
+  "群聊头像同步与个人资料": "그룹 채팅 아바타 동기화 및 개인 프로필",
+  "修复 Muse 额度单位和进度条": "Muse 사용량 단위 및 진행 표시줄 수정",
+
+  "我的资料": "내 프로필",
+  "个人头像与名字": "아바타 및 이름",
+  "显示名字": "표시 이름",
+  "仅保存在本机，用于聊天显示。": "이 기기에만 저장되며 채팅 표시에 사용됩니다.",
+
   "iOS 表单只在主动点击输入框后打开键盘": "iOS 양식은 입력란을 직접 탭할 때만 키보드 표시",
   "新增日语与韩语界面": "일본어 및 한국어 인터페이스 추가",
   "账号与用量": "계정 및 사용량",

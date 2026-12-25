@@ -356,18 +356,18 @@ class AccountWebActivity : AppCompatActivity() {
                   let extraValue = null;
                   let extraSubtext = null;
                   let extraUsedPercent = null;
-                  if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && topupBal >= 1000000)) {
+                  if (topupVal || (typeof topupTot === 'number' && topupTot > 0) || (typeof topupBal === 'number' && Number.isFinite(topupBal))) {
                     extraLabel = (typeof s.topupRowLabel === 'string' && s.topupRowLabel.trim())
                       || (typeof s.topup_row_label === 'string' && s.topup_row_label.trim())
                       || '额外的使用额度';
                     if (typeof topupTot === 'number' && topupTot > 0 && typeof topupBal === 'number') {
                       extraUsedPercent = Math.max(0, Math.min(100, Math.round(((topupTot - topupBal) / topupTot) * 100)));
                     }
-                    const absoluteRemaining = typeof topupBal === 'number' && Number.isFinite(topupBal) && topupBal >= 0 &&
-          (topupBal >= 1000000 || (typeof topupTot === 'number' && Number.isFinite(topupTot) && topupTot >= 1000000 && topupBal <= topupTot));
-        extraValue = absoluteRemaining ? '剩余 ' + (topupBal > 0 && topupBal < 100000 ? '<0.001' : (topupBal / 100000000).toFixed(3)) + ' 亿'
-          : topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
-                    extraSubtext = '从不过期';
+                    const displayPercent = topupVal.match(/(?:已使用|已用|used)[ ]*([0-9]+(?:[.][0-9]+)?)[ ]*%/i);
+        if (displayPercent && Number(displayPercent[1]) <= 100) extraUsedPercent = Math.round(Number(displayPercent[1]));
+        // The raw balance uses internal units; never present it as tokens.
+        extraValue = topupVal || (extraUsedPercent !== null ? ('已使用 ' + extraUsedPercent + '%') : null);
+        extraSubtext = '从不过期';
                   }
                   return {
                     planLabel,

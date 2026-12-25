@@ -38,3 +38,14 @@ assert.match(manager,/if isInteractive,let keep=openingRelease \{ finishOpening\
 assert.match(manager,/closingAwaitingBridge=true/);
 assert.match(manager,/guard let self=self,let drawer=drawer,self.drawerView === drawer/);
 console.log('PASS: interactive native opening/closing, cancel threshold, delayed bridge, close race guard and scroll arbitration wiring (real iOS gesture testing required).');
+
+assert.match(manager,/let material = UIVisualEffectView\(effect: UIBlurEffect\(style: \.systemUltraThinMaterial\)\)/);
+assert.match(manager,/material.mask = fadeMask/);
+assert.match(manager,/gradient.locations = \[0, 0\.08, 0\.19, 0\.32\]/);
+console.log('PASS: native adaptive drawer blur, no glass rim, independent feathered material mask.');
+
+assert.match(manager,/func updateOpening\(_ distance:CGFloat\)[\s\S]*?updateDrawerBlur\(openingDistance\/travel\(host\)\)/);
+assert.match(manager,/animator.fractionComplete=0/);
+assert.match(manager,/drawerBlurAnimator\?\.fractionComplete=min\(1,max\(0,progress\)\)\*0\.72/);
+assert.match(manager,/removeDrawerBackdrop\(\)/);
+console.log('PASS: finger-scrubbed background blur and dismissal cleanup wired.');
